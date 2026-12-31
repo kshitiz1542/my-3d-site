@@ -142,7 +142,7 @@ document.body.appendChild(hoverLabel);
 // LOAD BLENDER SCENE
 const loader = new GLTFLoader();
 
-loader.load('/model.glb', (gltf) => {
+loader.load(import.meta.env.BASE_URL + 'model.glb', (gltf) => {
   const model = gltf.scene;
 
   const backgroundCube = model.getObjectByName('Cube');

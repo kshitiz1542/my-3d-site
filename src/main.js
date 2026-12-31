@@ -211,6 +211,8 @@ loader.load(import.meta.env.BASE_URL + 'model.glb', (gltf) => {
   }
 
   console.log('Blender scene loaded!');
+  resizeScene();
+  console.log('Blender scene loaded!');
   console.log('Floating objects:', interactiveObjects);
 
 }, undefined, (error) => {
@@ -471,3 +473,30 @@ window.addEventListener('resize', () => {
   composer.setSize(window.innerWidth, window.innerHeight);
   composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 });
+
+
+// RESIZE
+let originalFov = null;
+
+function resizeScene() {
+  const aspect = window.innerWidth / window.innerHeight;
+
+  if (camera.isPerspectiveCamera) {
+    if (originalFov === null) originalFov = camera.fov;
+
+    camera.aspect = aspect;
+    camera.fov = THREE.MathUtils.radToDeg(
+      2 * Math.atan(
+        Math.tan(THREE.MathUtils.degToRad(originalFov / 2)) *
+        Math.max(1, 1 / aspect)
+      )
+    );
+
+    camera.updateProjectionMatrix();
+  }
+
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+}
+
+window.addEventListener('resize', resizeScene);

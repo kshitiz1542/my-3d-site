@@ -501,6 +501,7 @@ function registerPortraitItem(object, kind, slot) {
 
     center,
     halfSize,
+    referenceCenter: worldCenter.clone(),
 
     radius: Math.max(radius, 0.00001),
 
@@ -1541,12 +1542,11 @@ function resolveCollisions() {
 // PORTRAIT SCREEN COORDINATES
 // =====================================
 
+
 function worldAtScreen(x, y, depth) {
 
   const point = new THREE.Vector3(
-
     x, y, 0
-
   ).unproject(camera);
 
   point.applyMatrix4(camera.matrixWorldInverse);
@@ -1565,7 +1565,100 @@ function worldAtScreen(x, y, depth) {
 
 }
 
+// =====================================
+// PRESERVE ORIGINAL DESKTOP MOVEMENT
+// =====================================
+
+function getPortraitMotion(item, localPosition) {
+
+  const object = item.object;
+
+  const base = object.userData.basePosition;
+
+  let displacement;
+
+  if (object.parent) {
+
+    displacement = object.parent.localToWorld(
+      localPosition.clone()
+    ).sub(
+
+      object.parent.localToWorld(
+        base.clone()
+      )
+
+    );
+
+  } else {
+
+    displacement = localPosition.clone().sub(base);
+
+  }
+
+  const original = item.referenceCenter.clone();
+
+  const moved = original.clone().add(displacement);
+
+  const originalScreen = original.clone().project(camera);
+
+  const movedScreen = moved.clone().project(camera);
+
+  const originalDepth = original.clone()
+    .applyMatrix4(camera.matrixWorldInverse).z;
+
+  const movedDepth = moved.clone()
+    .applyMatrix4(camera.matrixWorldInverse).z;
+
+  return {
+
+    offset: new THREE.Vector2(
+
+      (movedScreen.x - originalScreen.x)
+        * item.groupScale,
+
+      (movedScreen.y - originalScreen.y)
+        * item.groupScale
+
+    ),
+
+    depth: (originalDepth - movedDepth)
+      * item.groupScale
+
+  };
+
+}
+
+// =====================================
+// POSITION PORTRAIT OBJECT
+// =====================================
+
 function positionPortraitItem(item) {
+
+  // PRESERVE THE ORIGINAL TEXT MOVEMENT
+
+  if (item.kind === 'text' && item.groupScale) {
+
+    const data = item.object.userData;
+
+    const time = clock.elapsedTime;
+
+    const position = data.basePosition.clone();
+
+    position.x +=
+
+      Math.sin(time * 0.35 + data.phase) * 0.045;
+
+    position.y +=
+
+      Math.sin(time * 0.65 + data.phase) * 0.12;
+
+    const motion = getPortraitMotion(item, position);
+
+    item.offset.copy(motion.offset);
+
+    item.depthOffset = motion.depth;
+
+  }
 
   const worldCenter = worldAtScreen(
 
@@ -1588,219 +1681,421 @@ function positionPortraitItem(item) {
 }
 
 // =====================================
-// PORTRAIT FLOATING
+// IDENTICAL DESKTOP ANIMATION IN PORTRAIT
 // =====================================
 
 function animatePortraitDrift(
-
   item,
   isHovered,
   delta,
   time
-
 ) {
 
   if (isHovered) return;
 
-  if (time >= item.nextMove) {
+  const object = item.object;
 
-    item.targetOffset.set(
+  const data = object.userData;
 
-      (Math.random() - 0.5) * 0.18,
+  if (!item.motionPosition) {
 
-      (Math.random() - 0.5) * 0.075
-
-    );
-
-    const friends = [...portraitItems.values()]
-
-      .filter(other =>
-
-        other.kind === 'logo' && other !== item
-
-      );
-
-    if (friends.length && Math.random() < 0.4) {
-
-      const friend = friends[
-
-        Math.floor(Math.random() * friends.length)
-
-      ];
-
-      item.targetOffset.x +=
-
-        Math.sign(friend.slot.x - item.slot.x)
-
-        * 0.035;
-
-      item.targetOffset.y +=
-
-        Math.sign(friend.slot.y - item.slot.y)
-
-        * 0.015;
-
-    }
-
-    item.targetOffset.x = THREE.MathUtils.clamp(
-
-      item.targetOffset.x,
-
-      -0.11,
-
-      0.11
-
-    );
-
-    item.targetOffset.y = THREE.MathUtils.clamp(
-
-      item.targetOffset.y,
-
-      -0.045,
-
-      0.045
-
-    );
-
-    item.speed = 0.25 + Math.random() * 0.4;
-
-    item.nextMove = time + 3 + Math.random() * 6;
+    item.motionPosition = data.basePosition.clone();
 
   }
 
-  item.offset.lerp(
+  // ORIGINAL RANDOM RESTING PERIOD
 
-    item.targetOffset,
+  if (
 
-    1 - Math.exp(-item.speed * delta)
+    time > data.nextPauseTime &&
+
+    time > data.pauseUntil
+
+  ) {
+
+    data.pauseUntil =
+
+      time + 0.5 + Math.random() * 2;
+
+    data.nextPauseTime =
+
+      time + 6 + Math.random() * 10;
+
+  }
+
+  // ORIGINAL RANDOM MOVEMENT
+
+  if (time > data.pauseUntil) {
+
+    if (time > data.nextMoveTime) {
+
+      chooseRandomDestination(object, time);
+
+    }
+
+    item.motionPosition.lerp(
+
+      data.targetPosition,
+
+      1 - Math.exp(-data.moveSpeed * delta)
+
+    );
+
+    item.motionPosition.y +=
+
+      Math.sin(time * 0.7 + data.phase)
+
+      * delta * 0.1;
+
+  }
+
+  const motion = getPortraitMotion(
+
+    item,
+    item.motionPosition
 
   );
 
-  item.depthOffset *= Math.exp(-delta * 0.5);
+  // PRESERVE COLLISION CORRECTIONS WHILE MOVING
+
+  if (!item.previousMotionOffset) {
+
+    item.previousMotionOffset = new THREE.Vector2();
+
+  }
+
+  item.offset.add(
+
+    motion.offset.clone().sub(
+
+      item.previousMotionOffset
+
+    )
+
+  );
+
+  item.offset.lerp(
+
+    motion.offset,
+
+    1 - Math.exp(-delta * 0.8)
+
+  );
+
+  item.previousMotionOffset.copy(motion.offset);
+
+  item.depthOffset +=
+
+    motion.depth - (item.previousMotionDepth || 0);
+
+  item.depthOffset = THREE.MathUtils.lerp(
+
+    item.depthOffset,
+
+    motion.depth,
+
+    1 - Math.exp(-delta * 0.8)
+
+  );
+
+  item.previousMotionDepth = motion.depth;
 
 }
 
 // =====================================
-// PORTRAIT LAYOUT
+// MEASURE ORIGINAL GROUP COMPOSITION
+// =====================================
+
+function getGroupBounds(items, aspect) {
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  const projectionScale =
+
+    Math.abs(camera.projectionMatrix.elements[5]);
+
+  for (const item of items) {
+
+    const screen = item.referenceCenter.clone()
+
+      .project(camera);
+
+    const x = screen.x * aspect;
+
+    const y = screen.y;
+
+    let radiusX;
+    let radiusY;
+
+    if (item.kind === 'text') {
+
+      const perspectiveFactor =
+
+        camera.isPerspectiveCamera
+
+          ? projectionScale / item.depth
+
+          : projectionScale;
+
+      radiusX =
+
+        item.cameraSize.x * 0.55 * perspectiveFactor;
+
+      radiusY =
+
+        item.cameraSize.y * 0.55 * perspectiveFactor;
+
+    } else {
+
+      const radius = item.radius *
+
+        (item.kind === 'logo' ? SETTINGS.hoverScale : 1);
+
+      const depth = Math.max(
+
+        item.depth - radius,
+
+        item.depth * 0.35
+
+      );
+
+      const projectedRadius =
+
+        camera.isPerspectiveCamera
+
+          ? projectionScale * radius / depth
+
+          : projectionScale * radius;
+
+      radiusX = projectedRadius;
+      radiusY = projectedRadius;
+
+    }
+
+    item.referenceX = x;
+    item.referenceY = y;
+
+    minX = Math.min(minX, x - radiusX);
+    maxX = Math.max(maxX, x + radiusX);
+
+    minY = Math.min(minY, y - radiusY);
+    maxY = Math.max(maxY, y + radiusY);
+
+  }
+
+  return {
+
+    centerX: (minX + maxX) / 2,
+
+    centerY: (minY + maxY) / 2,
+
+    width: Math.max(maxX - minX, 0.0001),
+
+    height: Math.max(maxY - minY, 0.0001)
+
+  };
+
+}
+
+// =====================================
+// REARRANGE DESKTOP INTO TWO GROUPS
 // =====================================
 
 function arrangePortrait() {
 
+  const aspect =
+
+    window.innerWidth / window.innerHeight;
+
+  // RIGHT SIDE OF DESKTOP: ALL LOGOS
+
+  const logoItems = [...portraitItems.values()]
+
+    .filter(item =>
+
+      item.kind === 'logo' ||
+
+      item.kind === 'personal'
+
+    );
+
+  // LEFT SIDE OF DESKTOP: ORIGINAL TEXT
+
+  const textItems = [...portraitItems.values()]
+
+    .filter(item => item.kind === 'text');
+
+  const groups = [];
+
+  if (logoItems.length) {
+
+    groups.push({
+
+      items: logoItems,
+
+      bounds: getGroupBounds(logoItems, aspect),
+
+      centerY: 0.28,
+
+      availableWidth: aspect * 1.84,
+
+      availableHeight: 1.20
+
+    });
+
+  }
+
+  if (textItems.length) {
+
+    groups.push({
+
+      items: textItems,
+
+      bounds: getGroupBounds(textItems, aspect),
+
+      centerY: -0.72,
+
+      availableWidth: aspect * 1.84,
+
+      availableHeight: 0.40
+
+    });
+
+  }
+
+  if (!groups.length) return;
+
+  // SHARED SCALE PRESERVES THE ORIGINAL
+  // RELATIVE SIZE OF EVERYTHING
+
+  let groupScale = Infinity;
+
+  for (const group of groups) {
+
+    groupScale = Math.min(
+
+      groupScale,
+
+      group.availableWidth / group.bounds.width,
+
+      group.availableHeight / group.bounds.height
+
+    );
+
+  }
+
   const depths = [];
 
-  for (const item of portraitItems.values()) {
+  for (const group of groups) {
 
-    const object = item.object;
+    for (const item of group.items) {
 
-    if (!item.snapshot) {
+      const object = item.object;
 
-      item.snapshot = {
+      // STORE ORIGINAL DESKTOP TRANSFORMS
 
-        position: object.position.clone(),
+      if (!item.snapshot) {
 
-        scale: object.scale.clone(),
+        item.snapshot = {
 
-        quaternion: object.quaternion.clone()
+          position: object.position.clone(),
 
-      };
+          scale: object.scale.clone(),
+
+          quaternion: object.quaternion.clone()
+
+        };
+
+        if (item.kind === 'logo') {
+
+          item.motionPosition = object.position.clone();
+
+        }
+
+      }
+
+      item.groupScale = groupScale;
+
+      // SHIFT ENTIRE GROUP WITHOUT REARRANGING
+      // INDIVIDUAL LOGOS
+
+      item.slot.set(
+
+        (item.referenceX - group.bounds.centerX)
+
+          * groupScale / aspect,
+
+        group.centerY +
+
+          (item.referenceY - group.bounds.centerY)
+
+          * groupScale
+
+      );
+
+      item.scale.copy(item.originalScale)
+
+        .multiplyScalar(groupScale);
+
+      const hover = item.kind === 'logo'
+
+        ? 1 + object.userData.hoverAmount *
+
+          (SETTINGS.hoverScale - 1)
+
+        : 1;
+
+      object.scale.copy(item.scale)
+
+        .multiplyScalar(hover);
 
       item.offset.set(0, 0);
 
-      item.targetOffset.set(0, 0);
-
       item.depthOffset = 0;
 
-      item.nextMove = 0;
+      // CONTINUE THE ORIGINAL ANIMATION
 
-    }
+      if (
 
-    const middle = worldAtScreen(
+        item.kind === 'logo' &&
 
-      0, 0, item.depth
+        item.motionPosition
 
-    );
+      ) {
 
-    const halfWidth = middle.distanceTo(
+        const motion = getPortraitMotion(
 
-      worldAtScreen(1, 0, item.depth)
+          item,
 
-    );
+          item.motionPosition
 
-    const halfHeight = middle.distanceTo(
+        );
 
-      worldAtScreen(0, 1, item.depth)
+        item.offset.copy(motion.offset);
 
-    );
+        item.depthOffset = motion.depth;
 
-    let factor;
+        item.previousMotionOffset =
 
-    if (item.kind === 'text') {
+          motion.offset.clone();
 
-      factor = Math.min(
+        item.previousMotionDepth = motion.depth;
 
-        halfWidth * 1.58 /
+      }
 
-          Math.max(item.cameraSize.x, 0.00001),
+      positionPortraitItem(item);
 
-        halfHeight * 0.32 /
-
-          Math.max(item.cameraSize.y, 0.00001)
-
-      );
-
-    } else {
-
-      const personal = item.kind === 'personal';
-
-      const allowedRadius = Math.min(
-
-        halfWidth * (personal ? 0.23 : 0.32),
-
-        halfHeight * (personal ? 0.09 : 0.145)
-
-      );
-
-      const safeRadius = camera.isPerspectiveCamera
-
-        ? allowedRadius * item.depth /
-
-          (allowedRadius + item.depth)
-
-        : allowedRadius;
-
-      factor = safeRadius / (
-
-        item.radius *
-
-        (personal ? 1 : SETTINGS.hoverScale)
-
-      );
-
-      if (!personal) {
+      if (item.kind === 'logo') {
 
         depths.push(item.depth);
 
       }
 
     }
-
-    item.scale.copy(item.originalScale)
-
-      .multiplyScalar(factor);
-
-    const hover = item.kind === 'logo'
-
-      ? 1 + object.userData.hoverAmount *
-
-        (SETTINGS.hoverScale - 1)
-
-      : 1;
-
-    object.scale.copy(item.scale)
-
-      .multiplyScalar(hover);
-
-    positionPortraitItem(item);
 
   }
 

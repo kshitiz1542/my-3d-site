@@ -2842,3 +2842,798 @@ window.addEventListener('resize', resizeScene);
 // =====================================
 
 animate();
+
+// =====================================
+// CINEMATIC EFFECTS SETTINGS
+// =====================================
+
+const CINEMA = {
+  focusEnabled: true,
+  focusSpeed: 5,
+  blurStrength: 6,
+
+  dustCount: 100,
+  dustBrightness: 0.45,
+  dustSpeed: 0.7,
+
+  ambientBoost: 0.035,
+  warmIntensity: 0.22,
+  coolIntensity: 0.12
+};
+
+// =====================================
+// ADDITIONAL LIGHTING
+// =====================================
+
+const cinemaWarmLight = new THREE.DirectionalLight(
+  0xffc99a,
+  CINEMA.warmIntensity
+);
+
+const cinemaCoolLight = new THREE.DirectionalLight(
+  0xc2ddff,
+  CINEMA.coolIntensity
+);
+
+scene.add(
+  cinemaWarmLight,
+  cinemaWarmLight.target,
+  cinemaCoolLight,
+  cinemaCoolLight.target
+);
+
+// =====================================
+// SOFT DUST TEXTURE
+// =====================================
+
+const dustCanvas = document.createElement('canvas');
+
+dustCanvas.width = 64;
+dustCanvas.height = 64;
+
+const dustContext = dustCanvas.getContext('2d');
+
+const dustGradient =
+  dustContext.createRadialGradient(
+    32, 32, 0,
+    32, 32, 32
+  );
+
+dustGradient.addColorStop(
+  0, 'rgba(255,255,255,1)'
+);
+
+dustGradient.addColorStop(
+  0.25, 'rgba(255,255,255,0.8)'
+);
+
+dustGradient.addColorStop(
+  0.6, 'rgba(255,255,255,0.2)'
+);
+
+dustGradient.addColorStop(
+  1, 'rgba(255,255,255,0)'
+);
+
+dustContext.fillStyle = dustGradient;
+
+dustContext.fillRect(0, 0, 64, 64);
+
+const dustTexture =
+  new THREE.CanvasTexture(dustCanvas);
+
+// =====================================
+// DUST DEPTH LAYERS
+// =====================================
+
+const dustLayers = [];
+
+const layerCount = 4;
+
+for (let layer = 0; layer < layerCount; layer++) {
+
+  const count = Math.ceil(
+    CINEMA.dustCount / layerCount
+  );
+
+  const positions = new Float32Array(count * 3);
+
+  const geometry = new THREE.BufferGeometry();
+
+  geometry.setAttribute(
+    'position',
+    new THREE.BufferAttribute(positions, 3)
+      .setUsage(THREE.DynamicDrawUsage)
+  );
+
+  const material = new THREE.PointsMaterial({
+
+    color: 0xffdfb8,
+
+    size: 2 + layer * 0.6,
+
+    map: dustTexture,
+
+    transparent: true,
+
+    opacity: CINEMA.dustBrightness,
+
+    depthWrite: false,
+
+    depthTest: true,
+
+    sizeAttenuation: false,
+
+    blending: THREE.AdditiveBlending,
+
+    toneMapped: false
+  });
+
+  const points = new THREE.Points(
+    geometry,
+    material
+  );
+
+  points.frustumCulled = false;
+  points.visible = false;
+
+  scene.add(points);
+
+  const seeds = [];
+
+  for (let i = 0; i < count; i++) {
+
+    seeds.push({
+
+      x: Math.random() * 2.6 - 1.3,
+
+      y: Math.random() * 2.6 - 1.3,
+
+      phase: Math.random() * Math.PI * 2,
+
+      speed: 0.01 + Math.random() * 0.035,
+
+      depthOffset: Math.random() * 0.12
+    });
+  }
+
+  dustLayers.push({
+
+    points,
+
+    geometry,
+
+    material,
+
+    positions,
+
+    seeds,
+
+    baseSize: 2 + layer * 0.6,
+
+    depthRatio: 0.55 + layer * 0.28
+  });
+}
+
+// =====================================
+// SAFE SCREEN-SPACE FOCUS SHADER
+// =====================================
+
+const focusMaterial = new THREE.ShaderMaterial({
+
+  uniforms: {
+
+    tDiffuse: { value: null },
+
+    uResolution: {
+      value: new THREE.Vector2(
+        window.innerWidth,
+        window.innerHeight
+      )
+    },
+
+    uFocus: {
+      value: new THREE.Vector2(0.5, 0.5)
+    },
+
+    uRadius: { value: 0.15 },
+
+    uAmount: { value: 0 },
+
+    uBlur: { value: CINEMA.blurStrength }
+  },
+
+  vertexShader: `
+
+    varying vec2 vUv;
+
+    void main() {
+
+      vUv = uv;
+
+      gl_Position = vec4(
+        position.xy,
+        0.0,
+        1.0
+      );
+    }
+  `,
+
+  fragmentShader: `
+
+    uniform sampler2D tDiffuse;
+
+    uniform vec2 uResolution;
+
+    uniform vec2 uFocus;
+
+    uniform float uRadius;
+
+    uniform float uAmount;
+
+    uniform float uBlur;
+
+    varying vec2 vUv;
+
+    void main() {
+
+      vec2 aspect = vec2(
+        uResolution.x / uResolution.y,
+        1.0
+      );
+
+      float distanceFromFocus =
+        length((vUv - uFocus) * aspect);
+
+      float blurMask = smoothstep(
+        uRadius,
+        uRadius + 0.12,
+        distanceFromFocus
+      ) * uAmount;
+
+      vec2 offset =
+        vec2(uBlur) /
+        uResolution *
+        blurMask;
+
+      vec4 color =
+        texture2D(tDiffuse, vUv) * 0.24;
+
+      color += texture2D(
+        tDiffuse,
+        vUv + vec2(offset.x, 0.0)
+      ) * 0.095;
+
+      color += texture2D(
+        tDiffuse,
+        vUv - vec2(offset.x, 0.0)
+      ) * 0.095;
+
+      color += texture2D(
+        tDiffuse,
+        vUv + vec2(0.0, offset.y)
+      ) * 0.095;
+
+      color += texture2D(
+        tDiffuse,
+        vUv - vec2(0.0, offset.y)
+      ) * 0.095;
+
+      color += texture2D(
+        tDiffuse,
+        vUv + offset
+      ) * 0.095;
+
+      color += texture2D(
+        tDiffuse,
+        vUv - offset
+      ) * 0.095;
+
+      color += texture2D(
+        tDiffuse,
+        vUv + vec2(offset.x, -offset.y)
+      ) * 0.095;
+
+      color += texture2D(
+        tDiffuse,
+        vUv + vec2(-offset.x, offset.y)
+      ) * 0.095;
+
+      gl_FragColor = color;
+    }
+  `,
+
+  depthTest: false,
+
+  depthWrite: false,
+
+  toneMapped: false
+});
+
+const focusScene = new THREE.Scene();
+
+const focusCamera =
+  new THREE.OrthographicCamera(
+    -1, 1, 1, -1, 0, 1
+  );
+
+const focusQuad = new THREE.Mesh(
+
+  new THREE.PlaneGeometry(2, 2),
+
+  focusMaterial
+);
+
+focusQuad.frustumCulled = false;
+
+focusScene.add(focusQuad);
+
+// =====================================
+// CUSTOM POST PROCESSING PASS
+// =====================================
+
+const cinemaFocusPass = {
+
+  enabled: CINEMA.focusEnabled,
+
+  needsSwap: true,
+
+  clear: false,
+
+  renderToScreen: false,
+
+  setSize(width, height) {
+
+    focusMaterial.uniforms.uResolution.value.set(
+      width,
+      height
+    );
+  },
+
+  render(activeRenderer, writeBuffer, readBuffer) {
+
+    focusMaterial.uniforms.tDiffuse.value =
+      readBuffer.texture;
+
+    focusMaterial.uniforms.uResolution.value.set(
+      readBuffer.width,
+      readBuffer.height
+    );
+
+    let shaderFailed = false;
+
+    const debug = activeRenderer.debug;
+
+    const previousErrorHandler =
+      debug?.onShaderError;
+
+    if (debug) {
+
+      debug.onShaderError = () => {
+
+        shaderFailed = true;
+
+        console.warn(
+          'Cinematic focus shader disabled.'
+        );
+      };
+    }
+
+    try {
+
+      activeRenderer.setRenderTarget(
+
+        this.renderToScreen
+          ? null
+          : writeBuffer
+      );
+
+      activeRenderer.render(
+        focusScene,
+        focusCamera
+      );
+
+      if (shaderFailed) {
+        throw new Error('Focus shader failed');
+      }
+
+    } finally {
+
+      if (debug) {
+        debug.onShaderError =
+          previousErrorHandler;
+      }
+    }
+  }
+};
+
+composer.insertPass(cinemaFocusPass, 1);
+
+// =====================================
+// FOCUS AND LIGHTING VARIABLES
+// =====================================
+
+let cinemaFocusDepth = 8;
+
+let cinemaInitialized = false;
+
+const cinemaPoint = new THREE.Vector3();
+
+const cinemaQuaternion =
+  new THREE.Quaternion();
+
+const cinemaLightOffset =
+  new THREE.Vector3();
+
+function cinemaObjectDepth(object) {
+
+  const item = portraitItems.get(object);
+
+  if (!item) return null;
+
+  cinemaPoint.copy(
+    getObjectSphere(item).center
+  );
+
+  cinemaPoint.applyMatrix4(
+    camera.matrixWorldInverse
+  );
+
+  const depth = -cinemaPoint.z;
+
+  return depth > camera.near &&
+    depth < camera.far
+      ? depth
+      : null;
+}
+
+// =====================================
+// UPDATE CINEMATIC EFFECTS
+// =====================================
+
+function updateCinema(delta, time) {
+
+  if (!modelLoaded) return;
+
+  const depths = interactiveObjects
+    .map(cinemaObjectDepth)
+    .filter(depth => depth !== null)
+    .sort((a, b) => a - b);
+
+  if (!depths.length) return;
+
+  const middle = Math.floor(depths.length / 2);
+
+  const sceneDepth = depths.length % 2
+    ? depths[middle]
+    : (depths[middle - 1] + depths[middle]) / 2;
+
+  const easing =
+    1 - Math.exp(-CINEMA.focusSpeed * delta);
+
+  const item = hoveredObject
+    ? portraitItems.get(hoveredObject)
+    : null;
+
+  const desiredDepth = hoveredObject
+
+    ? cinemaObjectDepth(hoveredObject)
+        ?? sceneDepth
+
+    : sceneDepth;
+
+  if (!cinemaInitialized) {
+
+    cinemaFocusDepth = desiredDepth;
+
+    cinemaInitialized = true;
+  }
+
+  cinemaFocusDepth = THREE.MathUtils.lerp(
+    cinemaFocusDepth,
+    desiredDepth,
+    easing
+  );
+
+  // =====================================
+  // HOVER FOCUS
+  // =====================================
+
+  const uniforms = focusMaterial.uniforms;
+
+  uniforms.uAmount.value =
+    THREE.MathUtils.lerp(
+
+      uniforms.uAmount.value,
+
+      item ? 1 : 0,
+
+      easing
+    );
+
+  if (item) {
+
+    const sphere = getObjectSphere(item);
+
+    const projected = sphere.center
+      .clone()
+      .project(camera);
+
+    const focusX = projected.x * 0.5 + 0.5;
+
+    const focusY = projected.y * 0.5 + 0.5;
+
+    // Keep the selected logo centered
+    // inside the clear focus region.
+
+    uniforms.uFocus.value.set(
+      focusX,
+      focusY
+    );
+
+    const radius = camera.isPerspectiveCamera
+
+      ? sphere.radius *
+        camera.projectionMatrix.elements[5] /
+        (2 * Math.max(desiredDepth, 0.01))
+
+      : sphere.radius *
+        camera.projectionMatrix.elements[5] / 2;
+
+    uniforms.uRadius.value =
+      Math.max(0.045, radius * 1.45 + 0.035);
+  }
+
+  const mobile =
+    window.matchMedia('(pointer: coarse)').matches;
+
+  uniforms.uBlur.value =
+    CINEMA.blurStrength *
+    renderer.getPixelRatio() *
+    (mobile ? 0.6 : 1.0);
+
+  // =====================================
+  // ANIMATED STUDIO LIGHTS
+  // =====================================
+
+  camera.getWorldQuaternion(
+    cinemaQuaternion
+  );
+
+  const center = worldAtScreen(
+    0,
+    0,
+    sceneDepth
+  );
+
+  cinemaWarmLight.target.position.copy(center);
+
+  cinemaCoolLight.target.position.copy(center);
+
+  cinemaWarmLight.position.copy(center).add(
+
+    cinemaLightOffset.set(
+
+      -1 + Math.sin(time * 0.19) * 0.2,
+
+      0.8 + Math.cos(time * 0.24) * 0.15,
+
+      -0.5
+    )
+    .multiplyScalar(sceneDepth)
+    .applyQuaternion(cinemaQuaternion)
+  );
+
+  cinemaCoolLight.position.copy(center).add(
+
+    cinemaLightOffset.set(
+
+      1 + Math.cos(time * 0.16) * 0.2,
+
+      -0.4,
+
+      0.7
+    )
+    .multiplyScalar(sceneDepth)
+    .applyQuaternion(cinemaQuaternion)
+  );
+
+  ambient.intensity =
+    SETTINGS.ambientIntensity +
+    CINEMA.ambientBoost;
+
+  cinemaWarmLight.intensity =
+    CINEMA.warmIntensity *
+    (1 + Math.sin(time * 0.32) * 0.15);
+
+  cinemaCoolLight.intensity =
+    CINEMA.coolIntensity *
+    (1 + Math.cos(time * 0.24) * 0.12);
+
+  rimLight.intensity =
+    SETTINGS.rimIntensity *
+    (1 + Math.sin(time * 0.3) * 0.12);
+
+  bloomPass.strength =
+    SETTINGS.bloomStrength *
+    (1 + Math.sin(time * 0.4) * 0.05);
+
+  // =====================================
+  // FLOATING DUST ANIMATION
+  // =====================================
+
+  const dustTime = time * CINEMA.dustSpeed;
+
+  for (const layer of dustLayers) {
+
+    layer.points.visible = true;
+
+    const layerDepth =
+      sceneDepth * layer.depthRatio;
+
+    const blur = THREE.MathUtils.clamp(
+
+      Math.abs(layerDepth - cinemaFocusDepth) /
+      Math.max(cinemaFocusDepth, 0.001) * 9,
+
+      0,
+
+      6
+    );
+
+    layer.material.size =
+      layer.baseSize + blur;
+
+    layer.material.opacity =
+      CINEMA.dustBrightness *
+      Math.pow(
+        layer.baseSize / layer.material.size,
+        1.3
+      );
+
+    for (let i = 0; i < layer.seeds.length; i++) {
+
+      const seed = layer.seeds[i];
+
+      const x =
+        THREE.MathUtils.euclideanModulo(
+
+          seed.x +
+          Math.sin(
+            dustTime * 0.25 + seed.phase
+          ) * 0.12 + 1.3,
+
+          2.6
+
+        ) - 1.3;
+
+      const y =
+        THREE.MathUtils.euclideanModulo(
+
+          seed.y +
+          dustTime * seed.speed +
+          Math.cos(
+            dustTime * 0.2 + seed.phase
+          ) * 0.06 + 1.3,
+
+          2.6
+
+        ) - 1.3;
+
+      const depth = THREE.MathUtils.clamp(
+
+        layerDepth +
+        sceneDepth * seed.depthOffset,
+
+        camera.near * 1.1,
+
+        Math.max(
+          camera.near * 1.1,
+          camera.far * 0.95
+        )
+      );
+
+      const point = worldAtScreen(
+        x,
+        y,
+        depth
+      );
+
+      layer.positions[i * 3] =
+        point.x;
+
+      layer.positions[i * 3 + 1] =
+        point.y;
+
+      layer.positions[i * 3 + 2] =
+        point.z;
+    }
+
+    layer.geometry.attributes.position
+      .needsUpdate = true;
+
+    layer.geometry.setDrawRange(
+
+      0,
+
+      mobile
+        ? Math.ceil(layer.seeds.length * 0.6)
+        : layer.seeds.length
+    );
+  }
+}
+
+// =====================================
+// CONNECT TO ORIGINAL RENDER LOOP
+// SAFE FALLBACK IF EFFECT FAILS
+// =====================================
+
+const originalCinemaRender =
+  composer.render.bind(composer);
+
+let cinemaPreviousTime = clock.elapsedTime;
+
+let cinemaEffectsActive = true;
+
+composer.render = function (...args) {
+
+  if (!cinemaEffectsActive) {
+
+    originalCinemaRender(...args);
+
+    return;
+  }
+
+  try {
+
+    const time = clock.elapsedTime;
+
+    const delta = Math.min(
+
+      Math.max(
+        time - cinemaPreviousTime,
+        0
+      ),
+
+      0.05
+    );
+
+    cinemaPreviousTime = time;
+
+    updateCinema(delta, time);
+
+    originalCinemaRender(...args);
+
+  } catch (error) {
+
+    console.warn(
+      'Cinematic effects disabled:',
+      error
+    );
+
+    cinemaEffectsActive = false;
+
+    cinemaFocusPass.enabled = false;
+
+    dustLayers.forEach(layer => {
+      layer.points.visible = false;
+    });
+
+    cinemaWarmLight.visible = false;
+
+    cinemaCoolLight.visible = false;
+
+    ambient.intensity =
+      SETTINGS.ambientIntensity;
+
+    rimLight.intensity =
+      SETTINGS.rimIntensity;
+
+    bloomPass.strength =
+      SETTINGS.bloomStrength;
+
+    renderer.setRenderTarget(null);
+
+    originalCinemaRender(...args);
+  }
+};

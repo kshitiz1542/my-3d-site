@@ -8,33 +8,128 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import './style.css';
 
 // =====================================
+// SETTINGS
+// =====================================
+
+const SETTINGS = {
+
+  // COLLISION AND SELECTION
+  hitboxSize: 1.10,
+  collisionPadding: 1.02,
+  collisionIterations: 12,
+
+  // ANIMATION
+  rotationResetSpeed: 3.5,
+  hoverScale: 1.12,
+
+  // LIGHTING
+  ambientIntensity: 0.035,
+  fillIntensity: 0.13,
+  rimIntensity: 0.32,
+
+  spotlightIntensity: 48,
+
+  // ATMOSPHERE
+  fogDensity: 0.018,
+  beamOpacity: 0.022,
+
+  // BLOOM
+  bloomStrength: 0.5,
+  bloomRadius: 0.4,
+  bloomThreshold: 0.85,
+
+  exposure: 0.9
+
+};
+
+// =====================================
 // SCENE
 // =====================================
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x000000);
-scene.fog = new THREE.FogExp2(0x020609, 0.018);
 
+scene.fog = new THREE.FogExp2(
+  0x100c09,
+  SETTINGS.fogDensity
+);
+
+// =====================================
+// WARM MATTE BACKGROUND
+// =====================================
+
+const backgroundCanvas = document.createElement('canvas');
+
+backgroundCanvas.width = 1024;
+backgroundCanvas.height = 1024;
+
+const ctx = backgroundCanvas.getContext('2d');
+
+const gradient = ctx.createRadialGradient(
+  420, 380, 0,
+  512, 512, 760
+);
+
+gradient.addColorStop(0, '#40352b');
+gradient.addColorStop(0.35, '#30271f');
+gradient.addColorStop(0.7, '#1c1713');
+gradient.addColorStop(1, '#0b0908');
+
+ctx.fillStyle = gradient;
+
+ctx.fillRect(
+  0, 0,
+  backgroundCanvas.width,
+  backgroundCanvas.height
+);
+
+const backgroundTexture = new THREE.CanvasTexture(
+  backgroundCanvas
+);
+
+backgroundTexture.colorSpace = THREE.SRGBColorSpace;
+
+scene.background = backgroundTexture;
+
+// =====================================
 // CAMERA
+// =====================================
 
 let camera = new THREE.PerspectiveCamera(
-  45, window.innerWidth / window.innerHeight, 0.1, 100
+  45,
+  window.innerWidth / window.innerHeight,
+  0.1,
+  100
 );
 
 camera.position.set(0, 0, 5);
 
+// =====================================
 // RENDERER
+// =====================================
 
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
   alpha: false
 });
 
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(
+  Math.min(window.devicePixelRatio, 2)
+);
+
+renderer.setSize(
+  window.innerWidth,
+  window.innerHeight
+);
+
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.9;
+
+renderer.toneMapping =
+  THREE.ACESFilmicToneMapping;
+
+renderer.toneMappingExposure =
+  SETTINGS.exposure;
+
+renderer.domElement.style.touchAction = 'none';
 
 document.body.appendChild(renderer.domElement);
 
@@ -43,23 +138,35 @@ document.body.appendChild(renderer.domElement);
 // =====================================
 
 const composer = new EffectComposer(renderer);
-composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+composer.setPixelRatio(
+  Math.min(window.devicePixelRatio, 2)
+);
 
 const renderPass = new RenderPass(scene, camera);
+
 composer.addPass(renderPass);
 
 const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.5,
-  0.4,
-  0.85
+
+  new THREE.Vector2(
+    window.innerWidth,
+    window.innerHeight
+  ),
+
+  SETTINGS.bloomStrength,
+  SETTINGS.bloomRadius,
+  SETTINGS.bloomThreshold
+
 );
 
 composer.addPass(bloomPass);
 
 const smaaPass = new SMAAPass(
+
   window.innerWidth * renderer.getPixelRatio(),
   window.innerHeight * renderer.getPixelRatio()
+
 );
 
 composer.addPass(smaaPass);
@@ -68,14 +175,50 @@ composer.addPass(smaaPass);
 // LIGHTING
 // =====================================
 
-const ambient = new THREE.AmbientLight(0xfff8ed, 0.025);
+// VERY SUBTLE WARM AMBIENT
+
+const ambient = new THREE.AmbientLight(
+  0xffdfba,
+  SETTINGS.ambientIntensity
+);
+
 scene.add(ambient);
 
+// SOFT FRONT FILL
+
+const fillLight = new THREE.DirectionalLight(
+  0xffdfc5,
+  SETTINGS.fillIntensity
+);
+
+scene.add(fillLight);
+scene.add(fillLight.target);
+
+// WARM SILHOUETTE / RIM LIGHT
+
+const rimLight = new THREE.DirectionalLight(
+  0xffb476,
+  SETTINGS.rimIntensity
+);
+
+scene.add(rimLight);
+scene.add(rimLight.target);
+
+// MAIN INTERACTIVE SPOTLIGHT
+
 const spotlight = new THREE.SpotLight(
-  0xfff5e8, 48, 70, Math.PI / 16, 1, 1
+
+  0xfff5e8,
+  SETTINGS.spotlightIntensity,
+  70,
+  Math.PI / 16,
+  1,
+  1
+
 );
 
 spotlight.position.set(0, 2, 18);
+
 spotlight.target.position.set(0, 0, 0);
 
 scene.add(spotlight);
@@ -86,23 +229,40 @@ scene.add(spotlight.target);
 // =====================================
 
 const beamLength = 30;
-const beamRadius = beamLength * Math.tan(Math.PI / 18);
+
+const beamRadius =
+  beamLength * Math.tan(Math.PI / 18);
 
 const beamMaterial = new THREE.MeshBasicMaterial({
+
   color: 0xfff2df,
   transparent: true,
-  opacity: 0.022,
+
+  opacity: SETTINGS.beamOpacity,
+
   blending: THREE.AdditiveBlending,
   side: THREE.DoubleSide,
+
   depthWrite: false
+
 });
 
 const beam = new THREE.Mesh(
-  new THREE.ConeGeometry(beamRadius, beamLength, 64, 1, true),
+
+  new THREE.ConeGeometry(
+    beamRadius,
+    beamLength,
+    64,
+    1,
+    true
+  ),
+
   beamMaterial
+
 );
 
 beam.renderOrder = 1;
+
 scene.add(beam);
 
 const beamDirection = new THREE.Vector3();
@@ -110,42 +270,78 @@ const beamMidpoint = new THREE.Vector3();
 const beamUp = new THREE.Vector3(0, 1, 0);
 
 // =====================================
-// WEBSITE LINKS
+// LINKS
 // =====================================
 
 const links = {
-  Link_Artstation: 'https://zing3d.artstation.com/',
-  Link_BlenderArtists: 'https://blenderartists.org/u/zingxd/activity',
-  Link_CGTrader: 'https://www.cgtrader.com/designers/kshitiz1542',
-  Link_Gumroad: 'https://kshitizs.gumroad.com/',
-  Link_Instagram: 'https://www.instagram.com/nod3dstudio/',
-  Link_Medium: 'https://medium.com/@kshitiz1542'
+
+  Link_Artstation:
+    'https://zing3d.artstation.com/',
+
+  Link_BlenderArtists:
+    'https://blenderartists.org/u/zingxd/activity',
+
+  Link_CGTrader:
+    'https://www.cgtrader.com/designers/kshitiz1542',
+
+  Link_Gumroad:
+    'https://kshitizs.gumroad.com/',
+
+  Link_Instagram:
+    'https://www.instagram.com/nod3dstudio/',
+
+  Link_Medium:
+    'https://medium.com/@kshitiz1542'
+
 };
 
 const websiteNames = {
+
   Link_Artstation: 'ArtStation',
   Link_BlenderArtists: 'Blender Artists',
   Link_CGTrader: 'CGTrader',
   Link_Gumroad: 'Gumroad',
   Link_Instagram: 'Instagram',
   Link_Medium: 'Medium'
+
 };
+
+// =====================================
+// GLOBAL VARIABLES
+// =====================================
 
 const interactiveObjects = [];
 
-let floatingText = null;
+const portraitItems = new Map();
 
-// =====================================
-// RESPONSIVE VARIABLES
-// =====================================
+let floatingText = null;
+let personalLogo = null;
 
 let portraitMode = false;
+let modelLoaded = false;
+
 let originalFov = null;
 let originalOrtho = null;
-let modelLoaded = false;
+
 let portraitDepth = 8;
 
-const portraitItems = new Map();
+let hoveredObject = null;
+let pressedObject = null;
+
+let pressedPosition = new THREE.Vector2();
+let pressedType = '';
+
+const mouse = new THREE.Vector2();
+
+const raycaster = new THREE.Raycaster();
+
+const lightPlane = new THREE.Plane();
+
+const cameraDirection = new THREE.Vector3();
+const cameraPosition = new THREE.Vector3();
+const lightTarget = new THREE.Vector3();
+
+const clock = new THREE.Clock();
 
 // =====================================
 // HOVER LABEL
@@ -154,613 +350,54 @@ const portraitItems = new Map();
 const hoverLabel = document.createElement('div');
 
 hoverLabel.style.cssText = `
+
   position: fixed;
   left: 50%;
   bottom: 9%;
+
   transform: translateX(-50%);
+
   color: #fff7e9;
+
   font-family: Arial, sans-serif;
   font-size: 15px;
   font-weight: 500;
+
   letter-spacing: 3px;
   text-transform: uppercase;
+
   padding: 12px 22px;
+
   background: rgba(12, 10, 8, 0.75);
+
   border: 1px solid rgba(255, 245, 225, 0.25);
+
   border-radius: 4px;
+
   backdrop-filter: blur(10px);
+
   pointer-events: none;
+
   opacity: 0;
+
   transition: opacity 0.25s ease;
+
   z-index: 10;
+
 `;
 
 document.body.appendChild(hoverLabel);
 
 // =====================================
-// LOAD BLENDER SCENE
-// =====================================
-
-const loader = new GLTFLoader();
-
-loader.load(import.meta.env.BASE_URL + 'model.glb', (gltf) => {
-
-  const model = gltf.scene;
-
-  // REMOVE BACKGROUND CUBE
-
-  const backgroundCube = model.getObjectByName('Cube');
-
-  if (backgroundCube) {
-    backgroundCube.parent.remove(backgroundCube);
-  }
-
-  model.position.y -= 1;
-  scene.add(model);
-
-  // ORIGINAL BLENDER CAMERA
-
-  if (gltf.cameras.length > 0) {
-
-    camera = gltf.cameras[0];
-    camera.position.y += 10;
-
-    if (camera.isPerspectiveCamera) {
-      camera.aspect = window.innerWidth / window.innerHeight;
-    }
-
-    camera.updateProjectionMatrix();
-    renderPass.camera = camera;
-  }
-
-  // PLATFORM OBJECTS
-
-  for (const name of Object.keys(links)) {
-
-    const object = model.getObjectByName(name);
-
-    if (!object) {
-      console.warn(name + ' not found!');
-      continue;
-    }
-
-    const data = object.userData;
-
-    data.baseScale = object.scale.clone();
-    data.basePosition = object.position.clone();
-    data.baseRotation = object.rotation.clone();
-    data.targetPosition = object.position.clone();
-
-    data.hoverAmount = 0;
-    data.phase = Math.random() * Math.PI * 2;
-
-    // FREE ROTATION
-
-    data.rotationSpeed = new THREE.Vector3(
-      (Math.random() - 0.5) * 1.0,
-      (Math.random() - 0.5) * 1.4,
-      (Math.random() - 0.5) * 1.0
-    );
-
-    // RANDOM MOVEMENT
-
-    data.moveSpeed = 0.2 + Math.random() * 0.4;
-    data.nextMoveTime = 0;
-    data.pauseUntil = 0;
-    data.nextPauseTime = 5 + Math.random() * 10;
-
-    interactiveObjects.push(object);
-  }
-
-  // ORIGINAL FLOATING TEXT
-
-  floatingText = model.getObjectByName('Text');
-
-  if (floatingText) {
-
-    floatingText.userData.basePosition =
-      floatingText.position.clone();
-
-    floatingText.userData.baseRotation =
-      floatingText.rotation.clone();
-
-    floatingText.userData.phase = Math.random() * 6.28;
-
-  } else {
-    console.log('No object named Text found.');
-  }
-
-  scene.updateMatrixWorld(true);
-  camera.updateMatrixWorld(true);
-
-  originalFov = camera.isPerspectiveCamera
-    ? camera.fov
-    : null;
-
-  if (camera.isOrthographicCamera) {
-    originalOrtho = {
-      left: camera.left,
-      right: camera.right,
-      top: camera.top,
-      bottom: camera.bottom
-    };
-  }
-
-  // MOBILE LOGO POSITIONS
-  // Screen coordinates: -1 to +1
-
-  const slots = [
-    [-0.47, 0.65],
-    [ 0.47, 0.63],
-    [-0.47, 0.22],
-    [ 0.47, 0.20],
-    [-0.47, -0.21],
-    [ 0.47, -0.23]
-  ];
-
-  interactiveObjects.forEach((object, index) => {
-    registerPortraitItem(object, 'logo', slots[index]);
-  });
-
-  // CENTER ORIGINAL TEXT AT THE BOTTOM
-
-  if (floatingText) {
-    registerPortraitItem(floatingText, 'text', [0, -0.72]);
-  }
-
-  // PRESERVE PERSONAL LOGO IF PRESENT
-
-  const personalLogo = model.getObjectByName('Cursor_Logo');
-
-  if (
-    personalLogo &&
-    !interactiveObjects.some(object =>
-      object === personalLogo ||
-      object.getObjectById(personalLogo.id) ||
-      personalLogo.getObjectById(object.id)
-    ) &&
-    personalLogo !== floatingText
-  ) {
-
-    if (registerPortraitItem(personalLogo, 'personal', [0, 0.86])) {
-
-      interactiveObjects.forEach((object, index) => {
-
-        const item = portraitItems.get(object);
-
-        if (item) {
-          item.slot.y = [
-            0.49, 0.49,
-            0.10, 0.10,
-            -0.29, -0.29
-          ][index];
-        }
-
-      });
-    }
-  }
-
-  modelLoaded = true;
-
-  resizeScene();
-
-  console.log('Blender scene loaded!');
-  console.log('Floating objects:', interactiveObjects);
-
-}, undefined, (error) => {
-  console.error('Model loading failed:', error);
-});
-
-// =====================================
-// MOUSE AND TOUCH
-// =====================================
-
-const mouse = new THREE.Vector2();
-
-const raycaster = new THREE.Raycaster();
-const lightRay = new THREE.Raycaster();
-
-const lightPlane = new THREE.Plane();
-const cameraDirection = new THREE.Vector3();
-const cameraPosition = new THREE.Vector3();
-const lightTarget = new THREE.Vector3();
-
-let hoveredObject = null;
-
-const clock = new THREE.Clock();
-
-function updatePointer(event) {
-
-  const rect = renderer.domElement.getBoundingClientRect();
-
-  mouse.x =
-    ((event.clientX - rect.left) / rect.width) * 2 - 1;
-
-  mouse.y =
-    -((event.clientY - rect.top) / rect.height) * 2 + 1;
-}
-
-window.addEventListener('pointermove', updatePointer);
-renderer.domElement.addEventListener('pointerdown', updatePointer);
-
-// =====================================
-// SPOTLIGHT AND VOLUME ANIMATION
-// =====================================
-
-function updateLightTarget(time) {
-
-  camera.getWorldDirection(cameraDirection);
-  camera.getWorldPosition(cameraPosition);
-
-  lightPlane.setFromNormalAndCoplanarPoint(
-    cameraDirection,
-    cameraPosition.clone().add(
-      cameraDirection.clone().multiplyScalar(
-        portraitMode ? portraitDepth : 8
-      )
-    )
-  );
-
-  lightRay.setFromCamera(mouse, camera);
-
-  const hitPoint = lightRay.ray.intersectPlane(
-    lightPlane,
-    lightTarget
-  );
-
-  if (hitPoint) {
-
-    if (portraitMode) {
-
-      const hits = lightRay.intersectObjects(
-        interactiveObjects, true
-      );
-
-      spotlight.target.position.lerp(
-        hits[0]?.point || hitPoint,
-        0.12
-      );
-
-    } else {
-
-      spotlight.target.position.lerp(hitPoint, 0.12);
-
-    }
-  }
-
-  beamDirection.subVectors(
-    spotlight.position,
-    spotlight.target.position
-  ).normalize();
-
-  beamMidpoint.addVectors(
-    spotlight.position,
-    spotlight.target.position
-  ).multiplyScalar(0.5);
-
-  beam.position.copy(beamMidpoint);
-
-  beam.quaternion.setFromUnitVectors(
-    beamUp,
-    beamDirection
-  );
-
-  const distance = spotlight.position.distanceTo(
-    spotlight.target.position
-  );
-
-  const pulse = Math.sin(time * 0.8) * 0.5 + 0.5;
-
-  const widthPulse =
-    1 + Math.sin(time * 0.55) * 0.045;
-
-  beam.scale.set(
-    widthPulse,
-    distance / beamLength,
-    widthPulse
-  );
-
-  beamMaterial.opacity = 0.016 + pulse * 0.015;
-
-  spotlight.intensity = 45 + pulse * 5;
-}
-
-// =====================================
-// ORIGINAL DESKTOP MOVEMENT
-// =====================================
-
-function chooseRandomDestination(object, time) {
-
-  const data = object.userData;
-  const base = data.basePosition;
-
-  let targetX = base.x + (Math.random() - 0.5) * 2.8;
-  let targetY = base.y + (Math.random() - 0.5) * 1.8;
-  let targetZ = base.z + (Math.random() - 0.5) * 1.0;
-
-  if (Math.random() < 0.4 && interactiveObjects.length > 1) {
-
-    const others = interactiveObjects.filter(
-      other => other !== object
-    );
-
-    const friend = others[
-      Math.floor(Math.random() * others.length)
-    ];
-
-    const friendPosition = friend.userData.basePosition;
-
-    targetX = THREE.MathUtils.lerp(
-      targetX, friendPosition.x, 0.3
-    );
-
-    targetY = THREE.MathUtils.lerp(
-      targetY, friendPosition.y, 0.3
-    );
-
-    targetZ = THREE.MathUtils.lerp(
-      targetZ, friendPosition.z, 0.2
-    );
-  }
-
-  data.targetPosition.set(targetX, targetY, targetZ);
-
-  data.moveSpeed = 0.2 + Math.random() * 0.4;
-
-  data.nextMoveTime = time + 3 + Math.random() * 6;
-}
-
-// =====================================
-// CLICKABLE LINKS
-// =====================================
-
-renderer.domElement.addEventListener('click', (event) => {
-
-  updatePointer(event);
-
-  scene.updateMatrixWorld(true);
-  camera.updateMatrixWorld(true);
-
-  raycaster.setFromCamera(mouse, camera);
-
-  const hit = raycaster.intersectObjects(
-    interactiveObjects, true
-  )[0];
-
-  const selected = hit && interactiveObjects.find(
-    root => root === hit.object ||
-    root.getObjectById(hit.object.id)
-  );
-
-  if (!selected) return;
-
-  const url = links[selected.name];
-
-  if (url) {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-});
-
-const smooth = (current, target, speed) =>
-  current + (target - current) * speed;
-
-// =====================================
-// MAIN ANIMATION
-// =====================================
-
-function animate() {
-
-  requestAnimationFrame(animate);
-
-  const delta = Math.min(clock.getDelta(), 0.05);
-  const time = clock.elapsedTime;
-
-  scene.updateMatrixWorld(true);
-  camera.updateMatrixWorld(true);
-
-  updateLightTarget(time);
-
-  // HOVER DETECTION
-
-  raycaster.setFromCamera(mouse, camera);
-
-  const intersections = raycaster.intersectObjects(
-    interactiveObjects, true
-  );
-
-  let newHoveredObject = null;
-
-  if (intersections.length > 0) {
-
-    const hit = intersections[0].object;
-
-    newHoveredObject = interactiveObjects.find(
-      root => root === hit || root.getObjectById(hit.id)
-    ) || null;
-  }
-
-  hoveredObject = newHoveredObject;
-
-  renderer.domElement.style.cursor =
-    hoveredObject ? 'pointer' : 'default';
-
-  // WEBSITE NAME
-
-  if (hoveredObject) {
-
-    hoverLabel.textContent =
-      websiteNames[hoveredObject.name] ||
-      hoveredObject.name;
-
-    hoverLabel.style.opacity = '1';
-
-  } else {
-
-    hoverLabel.style.opacity = '0';
-
-  }
-
-  // PLATFORM ANIMATIONS
-
-  for (const object of interactiveObjects) {
-
-    const data = object.userData;
-    const isHovered = object === hoveredObject;
-
-    const portrait =
-      portraitMode && portraitItems.get(object);
-
-    // MOVEMENT
-
-    if (portrait) {
-
-      animatePortraitDrift(
-        portrait, isHovered, delta, time
-      );
-
-    } else if (!isHovered) {
-
-      if (time > data.nextPauseTime && time > data.pauseUntil) {
-
-        data.pauseUntil =
-          time + 0.5 + Math.random() * 2;
-
-        data.nextPauseTime =
-          time + 6 + Math.random() * 10;
-
-      }
-
-      if (time > data.pauseUntil) {
-
-        if (time > data.nextMoveTime) {
-          chooseRandomDestination(object, time);
-        }
-
-        const movementSpeed =
-          1 - Math.exp(-data.moveSpeed * delta);
-
-        object.position.lerp(
-          data.targetPosition,
-          movementSpeed
-        );
-
-        object.position.y +=
-          Math.sin(time * 0.7 + data.phase) * delta * 0.1;
-
-      }
-    }
-
-    // ROTATION RESET WHEN HOVERED
-
-    if (isHovered) {
-
-      const resetSpeed = 1 - Math.exp(-3.5 * delta);
-
-      object.rotation.x = THREE.MathUtils.lerp(
-        object.rotation.x,
-        data.baseRotation.x,
-        resetSpeed
-      );
-
-      object.rotation.y = THREE.MathUtils.lerp(
-        object.rotation.y,
-        data.baseRotation.y,
-        resetSpeed
-      );
-
-      object.rotation.z = THREE.MathUtils.lerp(
-        object.rotation.z,
-        data.baseRotation.z,
-        resetSpeed
-      );
-
-    } else {
-
-      // FREE ROTATION
-
-      object.rotation.x += data.rotationSpeed.x * delta;
-      object.rotation.y += data.rotationSpeed.y * delta;
-      object.rotation.z += data.rotationSpeed.z * delta;
-
-    }
-
-    // HOVER SCALING
-
-    data.hoverAmount = smooth(
-      data.hoverAmount,
-      isHovered ? 1 : 0,
-      0.12
-    );
-
-    const hoverScale = 1 + data.hoverAmount * 0.12;
-
-    const scale = portrait
-      ? portrait.scale
-      : data.baseScale;
-
-    object.scale.set(
-      scale.x * hoverScale,
-      scale.y * hoverScale,
-      scale.z * hoverScale
-    );
-
-    if (portrait) {
-      positionPortraitItem(portrait);
-    }
-  }
-
-  // FLOATING ORIGINAL 3D TEXT
-
-  if (floatingText) {
-
-    const data = floatingText.userData;
-
-    floatingText.position.y =
-      data.basePosition.y +
-      Math.sin(time * 0.65 + data.phase) * 0.12;
-
-    floatingText.position.x =
-      data.basePosition.x +
-      Math.sin(time * 0.35 + data.phase) * 0.045;
-
-    floatingText.rotation.x =
-      data.baseRotation.x + Math.sin(time * 0.4) * 0.025;
-
-    floatingText.rotation.y =
-      data.baseRotation.y + Math.sin(time * 0.3) * 0.045;
-
-    floatingText.rotation.z =
-      data.baseRotation.z + Math.sin(time * 0.5) * 0.015;
-
-    const portrait =
-      portraitMode && portraitItems.get(floatingText);
-
-    if (portrait) {
-
-      portrait.offset.set(
-        Math.sin(time * 0.35 + data.phase) * 0.025,
-        Math.sin(time * 0.65 + data.phase) * 0.012
-      );
-
-      positionPortraitItem(portrait);
-
-    }
-  }
-
-  composer.render();
-}
-
-animate();
-
-// =====================================
-// PORTRAIT GEOMETRY BOUNDING BOX
+// GEOMETRY BOUNDING BOX
 // =====================================
 
 function localGeometryBounds(object) {
 
   object.updateWorldMatrix(true, true);
 
-  const inverse = object.matrixWorld.clone().invert();
+  const inverse =
+    object.matrixWorld.clone().invert();
 
   const bounds = new THREE.Box3();
 
@@ -769,7 +406,9 @@ function localGeometryBounds(object) {
     if (!child.isMesh || !child.geometry) return;
 
     if (!child.geometry.boundingBox) {
+
       child.geometry.computeBoundingBox();
+
     }
 
     if (!child.geometry.boundingBox) return;
@@ -779,7 +418,11 @@ function localGeometryBounds(object) {
     );
 
     bounds.union(
-      child.geometry.boundingBox.clone().applyMatrix4(transform)
+
+      child.geometry.boundingBox
+        .clone()
+        .applyMatrix4(transform)
+
     );
 
   });
@@ -788,47 +431,52 @@ function localGeometryBounds(object) {
 }
 
 // =====================================
-// STORE ORIGINAL OBJECT DIMENSIONS
+// REGISTER OBJECT
 // =====================================
 
 function registerPortraitItem(object, kind, slot) {
 
   const bounds = localGeometryBounds(object);
 
-  if (bounds.isEmpty() || !slot) return false;
+  if (bounds.isEmpty()) return false;
 
-  const center = bounds.getCenter(new THREE.Vector3());
-
-  const worldCenter = object.localToWorld(center.clone());
-
-  const cameraCenter = worldCenter.clone().applyMatrix4(
-    camera.matrixWorldInverse
+  const center = bounds.getCenter(
+    new THREE.Vector3()
   );
 
-  const half = bounds.getSize(
+  const halfSize = bounds.getSize(
     new THREE.Vector3()
   ).multiplyScalar(0.5);
 
-  const radius = half.multiply(
+  const worldCenter = object.localToWorld(
+    center.clone()
+  );
+
+  const cameraCenter = worldCenter.clone()
+    .applyMatrix4(camera.matrixWorldInverse);
+
+  const parentScale = object.parent
+    ? object.parent.matrixWorld.getMaxScaleOnAxis()
+    : 1;
+
+  const radius = halfSize.clone().multiply(
+
     new THREE.Vector3(
+
       Math.abs(object.scale.x),
       Math.abs(object.scale.y),
       Math.abs(object.scale.z)
+
     )
-  ).length() * (
-    object.parent
-      ? object.parent.matrixWorld.getMaxScaleOnAxis()
-      : 1
-  );
+
+  ).length() * parentScale;
 
   const cameraMatrix =
-    camera.matrixWorldInverse.clone().multiply(
-      object.matrixWorld
-    );
+    camera.matrixWorldInverse.clone()
+      .multiply(object.matrixWorld);
 
-  const cameraBounds = bounds.clone().applyMatrix4(
-    cameraMatrix
-  );
+  const cameraBounds = bounds.clone()
+    .applyMatrix4(cameraMatrix);
 
   const cameraSize = cameraBounds.getSize(
     new THREE.Vector3()
@@ -839,29 +487,39 @@ function registerPortraitItem(object, kind, slot) {
     : 100000;
 
   const depth = THREE.MathUtils.clamp(
+
     -cameraCenter.z,
     camera.near * 4,
     maxDepth
+
   );
 
   portraitItems.set(object, {
 
     object,
     kind,
+
     center,
+    halfSize,
+
     radius: Math.max(radius, 0.00001),
+
     cameraSize,
+
     depth,
+    depthOffset: 0,
 
     originalScale: object.scale.clone(),
     scale: object.scale.clone(),
 
     slot: new THREE.Vector2(...slot),
+
     offset: new THREE.Vector2(),
     targetOffset: new THREE.Vector2(),
 
     nextMove: 0,
     speed: 0.35,
+
     snapshot: null
 
   });
@@ -870,13 +528,1025 @@ function registerPortraitItem(object, kind, slot) {
 }
 
 // =====================================
-// SCREEN TO WORLD COORDINATES
+// WORLD BOUNDING SPHERE
+// =====================================
+
+function getObjectSphere(item) {
+
+  const object = item.object;
+
+  object.updateWorldMatrix(true, false);
+
+  const center = object.localToWorld(
+    item.center.clone()
+  );
+
+  const parentScale = object.parent
+
+    ? object.parent.matrixWorld.getMaxScaleOnAxis()
+
+    : 1;
+
+  const radius = item.halfSize.clone().multiply(
+
+    new THREE.Vector3(
+
+      Math.abs(object.scale.x),
+      Math.abs(object.scale.y),
+      Math.abs(object.scale.z)
+
+    )
+
+  ).length() * parentScale;
+
+  return new THREE.Sphere(
+
+    center,
+    Math.max(radius, 0.00001)
+
+  );
+}
+
+// =====================================
+// PLACE OBJECT BY ITS GEOMETRY CENTER
+// =====================================
+
+function setWorldCenter(item, worldCenter) {
+
+  const object = item.object;
+
+  const localCenter = object.parent
+
+    ? object.parent.worldToLocal(
+        worldCenter.clone()
+      )
+
+    : worldCenter.clone();
+
+  const pivotOffset = item.center.clone()
+
+    .multiply(object.scale)
+
+    .applyQuaternion(object.quaternion);
+
+  object.position.copy(
+    localCenter.sub(pivotOffset)
+  );
+}
+
+// =====================================
+// INVISIBLE SPHERICAL HITBOXES
+// =====================================
+
+function findHoveredObject() {
+
+  raycaster.setFromCamera(mouse, camera);
+
+  let closestObject = null;
+  let closestDistance = Infinity;
+
+  for (const object of interactiveObjects) {
+
+    const item = portraitItems.get(object);
+
+    if (!item) continue;
+
+    const sphere = getObjectSphere(item);
+
+    sphere.radius *= SETTINGS.hitboxSize;
+
+    const hitPoint = raycaster.ray.intersectSphere(
+
+      sphere,
+      new THREE.Vector3()
+
+    );
+
+    if (!hitPoint) continue;
+
+    const distance = raycaster.ray.origin.distanceTo(
+      hitPoint
+    );
+
+    if (distance < closestDistance) {
+
+      closestDistance = distance;
+      closestObject = object;
+
+    }
+  }
+
+  return closestObject;
+}
+
+// =====================================
+// WARM LIGHT PLACEMENT
+// =====================================
+
+function updateAtmosphericLights() {
+
+  const quaternion = camera.getWorldQuaternion(
+    new THREE.Quaternion()
+  );
+
+  const direction = camera.getWorldDirection(
+    new THREE.Vector3()
+  );
+
+  const center = camera.getWorldPosition(
+    new THREE.Vector3()
+  ).addScaledVector(
+
+    direction,
+    portraitMode ? portraitDepth : 8
+
+  );
+
+  // FRONT FILL FROM UPPER RIGHT
+
+  fillLight.position.copy(
+
+    center.clone().add(
+
+      new THREE.Vector3(4, 3, 7)
+        .applyQuaternion(quaternion)
+
+    )
+
+  );
+
+  fillLight.target.position.copy(center);
+
+  // RIM LIGHT FROM BEHIND THE LOGOS
+
+  rimLight.position.copy(
+
+    center.clone().add(
+
+      new THREE.Vector3(-5, 4, -6)
+        .applyQuaternion(quaternion)
+
+    )
+
+  );
+
+  rimLight.target.position.copy(center);
+}
+
+// =====================================
+// LOAD BLENDER MODEL
+// =====================================
+
+const loader = new GLTFLoader();
+
+loader.load(
+
+  import.meta.env.BASE_URL + 'model.glb',
+
+  (gltf) => {
+
+    const model = gltf.scene;
+
+    const backgroundCube =
+      model.getObjectByName('Cube');
+
+    if (backgroundCube) {
+
+      backgroundCube.parent.remove(
+        backgroundCube
+      );
+
+    }
+
+    model.position.y -= 1;
+
+    scene.add(model);
+
+    if (gltf.cameras.length > 0) {
+
+      camera = gltf.cameras[0];
+
+      camera.position.y += 10;
+
+      if (camera.isPerspectiveCamera) {
+
+        camera.aspect =
+          window.innerWidth / window.innerHeight;
+
+      }
+
+      camera.updateProjectionMatrix();
+
+      renderPass.camera = camera;
+
+    }
+
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+
+    originalFov = camera.isPerspectiveCamera
+
+      ? camera.fov
+
+      : null;
+
+    if (camera.isOrthographicCamera) {
+
+      originalOrtho = {
+
+        left: camera.left,
+        right: camera.right,
+        top: camera.top,
+        bottom: camera.bottom
+
+      };
+
+    }
+
+    // PREPARE INTERACTIVE LOGOS
+
+    for (const name of Object.keys(links)) {
+
+      const object = model.getObjectByName(name);
+
+      if (!object) {
+
+        console.warn(name + ' not found!');
+
+        continue;
+
+      }
+
+      const data = object.userData;
+
+      data.baseScale = object.scale.clone();
+
+      data.basePosition = object.position.clone();
+
+      // QUATERNION INSTEAD OF EULER ROTATION
+
+      data.baseQuaternion =
+        object.quaternion.clone();
+
+      data.targetPosition =
+        object.position.clone();
+
+      data.hoverAmount = 0;
+
+      data.phase = Math.random() * Math.PI * 2;
+
+      data.rotationSpeed = new THREE.Vector3(
+
+        (Math.random() - 0.5) * 1.0,
+        (Math.random() - 0.5) * 1.4,
+        (Math.random() - 0.5) * 1.0
+
+      );
+
+      data.moveSpeed = 0.2 + Math.random() * 0.4;
+
+      data.nextMoveTime = 0;
+
+      data.pauseUntil = 0;
+
+      data.nextPauseTime =
+        5 + Math.random() * 10;
+
+      interactiveObjects.push(object);
+
+    }
+
+    // ORIGINAL 3D TEXT
+
+    floatingText = model.getObjectByName('Text');
+
+    if (floatingText) {
+
+      floatingText.userData.basePosition =
+        floatingText.position.clone();
+
+      floatingText.userData.baseRotation =
+        floatingText.rotation.clone();
+
+      floatingText.userData.phase =
+        Math.random() * Math.PI * 2;
+
+    }
+
+    // MOBILE POSITIONS
+
+    const slots = [
+
+      [-0.47, 0.65],
+      [ 0.47, 0.63],
+
+      [-0.47, 0.22],
+      [ 0.47, 0.20],
+
+      [-0.47, -0.21],
+      [ 0.47, -0.23]
+
+    ];
+
+    interactiveObjects.forEach(
+
+      (object, index) => {
+
+        registerPortraitItem(
+          object,
+          'logo',
+          slots[index]
+        );
+
+      }
+
+    );
+
+    if (floatingText) {
+
+      registerPortraitItem(
+        floatingText,
+        'text',
+        [0, -0.72]
+      );
+
+    }
+
+    // PERSONAL LOGO
+
+    const personal =
+      model.getObjectByName('Cursor_Logo');
+
+    if (
+
+      personal &&
+
+      !interactiveObjects.some(object =>
+
+        object === personal ||
+
+        object.getObjectById(personal.id) ||
+
+        personal.getObjectById(object.id)
+
+      ) &&
+
+      personal !== floatingText
+
+    ) {
+
+      if (registerPortraitItem(
+
+        personal,
+        'personal',
+        [0, 0.86]
+
+      )) {
+
+        personalLogo = personal;
+
+        interactiveObjects.forEach(
+
+          (object, index) => {
+
+            const item = portraitItems.get(object);
+
+            if (item) {
+
+              item.slot.y = [
+
+                0.49, 0.49,
+                0.10, 0.10,
+                -0.29, -0.29
+
+              ][index];
+
+            }
+
+          }
+
+        );
+
+      }
+
+    }
+
+    modelLoaded = true;
+
+    resizeScene();
+
+    console.log('Blender scene loaded!');
+
+  },
+
+  undefined,
+
+  error => {
+
+    console.error('Model loading failed:', error);
+
+  }
+
+);
+
+// =====================================
+// MOUSE AND TOUCH INTERACTION
+// =====================================
+
+function updatePointer(event) {
+
+  const rect =
+    renderer.domElement.getBoundingClientRect();
+
+  mouse.x =
+
+    ((event.clientX - rect.left) / rect.width)
+    * 2 - 1;
+
+  mouse.y =
+
+    -((event.clientY - rect.top) / rect.height)
+    * 2 + 1;
+
+}
+
+window.addEventListener(
+  'pointermove',
+  updatePointer
+);
+
+renderer.domElement.addEventListener(
+
+  'pointerdown',
+
+  event => {
+
+    updatePointer(event);
+
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+
+    pressedObject = findHoveredObject();
+
+    pressedType = event.pointerType;
+
+    pressedPosition.set(
+      event.clientX,
+      event.clientY
+    );
+
+  }
+
+);
+
+renderer.domElement.addEventListener(
+
+  'pointercancel',
+
+  () => {
+
+    pressedObject = null;
+
+  }
+
+);
+
+// =====================================
+// CLICKABLE LINKS
+// =====================================
+
+renderer.domElement.addEventListener(
+
+  'click',
+
+  event => {
+
+    updatePointer(event);
+
+    const distance = pressedPosition.distanceTo(
+
+      new THREE.Vector2(
+        event.clientX,
+        event.clientY
+      )
+
+    );
+
+    // DIRECT TOUCH SELECTION
+
+    const selected =
+
+      pressedType === 'touch' && distance < 15
+
+        ? pressedObject || findHoveredObject()
+
+        : findHoveredObject();
+
+    pressedObject = null;
+
+    if (!selected) return;
+
+    const url = links[selected.name];
+
+    if (url) {
+
+      window.open(
+        url,
+        '_blank',
+        'noopener,noreferrer'
+      );
+
+    }
+
+  }
+
+);
+
+// =====================================
+// SPOTLIGHT ANIMATION
+// =====================================
+
+function updateLightTarget(time) {
+
+  camera.getWorldDirection(cameraDirection);
+
+  camera.getWorldPosition(cameraPosition);
+
+  lightPlane.setFromNormalAndCoplanarPoint(
+
+    cameraDirection,
+
+    cameraPosition.clone().addScaledVector(
+
+      cameraDirection,
+
+      portraitMode ? portraitDepth : 8
+
+    )
+
+  );
+
+  raycaster.setFromCamera(mouse, camera);
+
+  const hitPoint = raycaster.ray.intersectPlane(
+
+    lightPlane,
+    lightTarget
+
+  );
+
+  if (hoveredObject) {
+
+    // AIM AT THE CENTER OF THE SELECTED LOGO,
+    // EVEN IF THE CURSOR IS OVER A HOLLOW AREA.
+
+    const item = portraitItems.get(
+      hoveredObject
+    );
+
+    if (item) {
+
+      spotlight.target.position.lerp(
+
+        getObjectSphere(item).center,
+
+        0.12
+
+      );
+
+    }
+
+  } else if (hitPoint) {
+
+    spotlight.target.position.lerp(
+
+      hitPoint,
+      0.12
+
+    );
+
+  }
+
+  beamDirection.subVectors(
+
+    spotlight.position,
+    spotlight.target.position
+
+  ).normalize();
+
+  beamMidpoint.addVectors(
+
+    spotlight.position,
+    spotlight.target.position
+
+  ).multiplyScalar(0.5);
+
+  beam.position.copy(beamMidpoint);
+
+  beam.quaternion.setFromUnitVectors(
+
+    beamUp,
+    beamDirection
+
+  );
+
+  const distance = spotlight.position.distanceTo(
+
+    spotlight.target.position
+
+  );
+
+  const pulse =
+
+    Math.sin(time * 0.8) * 0.5 + 0.5;
+
+  const widthPulse =
+
+    1 + Math.sin(time * 0.55) * 0.045;
+
+  beam.scale.set(
+
+    widthPulse,
+
+    distance / beamLength,
+
+    widthPulse
+
+  );
+
+  beamMaterial.opacity =
+
+    SETTINGS.beamOpacity * (0.75 + pulse * 0.5);
+
+  spotlight.intensity =
+
+    SETTINGS.spotlightIntensity * (0.95 + pulse * 0.1);
+
+}
+
+// =====================================
+// RANDOM DESKTOP MOVEMENT
+// =====================================
+
+function chooseRandomDestination(object, time) {
+
+  const data = object.userData;
+
+  const base = data.basePosition;
+
+  let x = base.x + (Math.random() - 0.5) * 2.8;
+
+  let y = base.y + (Math.random() - 0.5) * 1.8;
+
+  let z = base.z + (Math.random() - 0.5) * 1.0;
+
+  if (
+
+    Math.random() < 0.4 &&
+
+    interactiveObjects.length > 1
+
+  ) {
+
+    const others = interactiveObjects.filter(
+
+      other => other !== object
+
+    );
+
+    const friend = others[
+
+      Math.floor(Math.random() * others.length)
+
+    ];
+
+    const friendPosition =
+
+      friend.userData.basePosition;
+
+    x = THREE.MathUtils.lerp(
+
+      x, friendPosition.x, 0.3
+
+    );
+
+    y = THREE.MathUtils.lerp(
+
+      y, friendPosition.y, 0.3
+
+    );
+
+    z = THREE.MathUtils.lerp(
+
+      z, friendPosition.z, 0.2
+
+    );
+
+  }
+
+  data.targetPosition.set(x, y, z);
+
+  data.moveSpeed = 0.2 + Math.random() * 0.4;
+
+  data.nextMoveTime =
+
+    time + 3 + Math.random() * 6;
+
+}
+
+// =====================================
+// COLLISION SYSTEM
+// =====================================
+
+function resolveCollisions() {
+
+  const bodies = [];
+
+  for (const item of portraitItems.values()) {
+
+    if (
+
+      item.kind !== 'logo' &&
+
+      item.kind !== 'personal'
+
+    ) continue;
+
+    const sphere = getObjectSphere(item);
+
+    bodies.push({
+
+      item,
+
+      center: sphere.center,
+
+      initialCenter: sphere.center.clone(),
+
+      radius: sphere.radius *
+        SETTINGS.collisionPadding,
+
+      fixed: item.kind === 'personal' ||
+
+        item.object === hoveredObject
+
+    });
+
+  }
+
+  // TEXT ACTS AS A STATIONARY OBSTACLE
+
+  const textBox = floatingText
+
+    ? new THREE.Box3().setFromObject(floatingText)
+
+    : null;
+
+  // MULTIPLE POSITION-BASED SOLVER PASSES
+
+  for (
+
+    let iteration = 0;
+
+    iteration < SETTINGS.collisionIterations;
+
+    iteration++
+
+  ) {
+
+    // SPHERE TO SPHERE COLLISION
+
+    for (let i = 0; i < bodies.length; i++) {
+
+      for (let j = i + 1; j < bodies.length; j++) {
+
+        const a = bodies[i];
+
+        const b = bodies[j];
+
+        const direction = new THREE.Vector3()
+
+          .subVectors(b.center, a.center);
+
+        let distance = direction.length();
+
+        const minimumDistance =
+
+          a.radius + b.radius;
+
+        if (distance >= minimumDistance) continue;
+
+        if (distance < 0.000001) {
+
+          direction.set(1, 0, 0);
+
+          distance = 0;
+
+        } else {
+
+          direction.divideScalar(distance);
+
+        }
+
+        const penetration =
+
+          minimumDistance - distance;
+
+        let weightA = a.fixed ? 0 : 1;
+
+        let weightB = b.fixed ? 0 : 1;
+
+        // KEEP PERSONAL LOGO FIXED IF POSSIBLE
+
+        if (weightA + weightB === 0) {
+
+          if (a.item.kind === 'personal') {
+
+            weightB = 1;
+
+          } else {
+
+            weightA = 1;
+
+          }
+
+        }
+
+        const totalWeight = weightA + weightB;
+
+        a.center.addScaledVector(
+
+          direction,
+
+          -penetration * weightA / totalWeight
+
+        );
+
+        b.center.addScaledVector(
+
+          direction,
+
+          penetration * weightB / totalWeight
+
+        );
+
+      }
+
+    }
+
+    // SPHERE TO TEXT COLLISION
+
+    if (textBox && !textBox.isEmpty()) {
+
+      for (const body of bodies) {
+
+        if (body.item.kind !== 'logo') continue;
+
+        const closestPoint = textBox.clampPoint(
+
+          body.center,
+
+          new THREE.Vector3()
+
+        );
+
+        const direction = body.center.clone()
+
+          .sub(closestPoint);
+
+        const distance = direction.length();
+
+        if (distance >= body.radius) continue;
+
+        if (distance > 0.000001) {
+
+          direction.divideScalar(distance);
+
+          body.center.addScaledVector(
+
+            direction,
+
+            body.radius - distance
+
+          );
+
+        } else {
+
+          // CENTER IS INSIDE THE TEXT BOUNDS:
+          // MOVE THROUGH THE CLOSEST FACE.
+
+          const faces = [
+
+            {
+              distance: body.center.x - textBox.min.x,
+              direction: new THREE.Vector3(-1, 0, 0)
+            },
+
+            {
+              distance: textBox.max.x - body.center.x,
+              direction: new THREE.Vector3(1, 0, 0)
+            },
+
+            {
+              distance: body.center.y - textBox.min.y,
+              direction: new THREE.Vector3(0, -1, 0)
+            },
+
+            {
+              distance: textBox.max.y - body.center.y,
+              direction: new THREE.Vector3(0, 1, 0)
+            },
+
+            {
+              distance: body.center.z - textBox.min.z,
+              direction: new THREE.Vector3(0, 0, -1)
+            },
+
+            {
+              distance: textBox.max.z - body.center.z,
+              direction: new THREE.Vector3(0, 0, 1)
+            }
+
+          ];
+
+          faces.sort((a, b) => a.distance - b.distance);
+
+          body.center.addScaledVector(
+
+            faces[0].direction,
+
+            faces[0].distance + body.radius
+
+          );
+
+        }
+
+      }
+
+    }
+
+  }
+
+  // APPLY COLLISION CORRECTIONS
+
+  for (const body of bodies) {
+
+    if (
+
+      body.center.distanceToSquared(
+
+        body.initialCenter
+
+      ) < 0.0000000001
+
+    ) continue;
+
+    setWorldCenter(
+
+      body.item,
+      body.center
+
+    );
+
+    // KEEP CORRECTIONS WHEN IN PORTRAIT MODE
+
+    if (portraitMode) {
+
+      const screenPoint = body.center.clone()
+
+        .project(camera);
+
+      body.item.offset.set(
+
+        screenPoint.x - body.item.slot.x,
+
+        screenPoint.y - body.item.slot.y
+
+      );
+
+      const cameraPoint = body.center.clone()
+
+        .applyMatrix4(camera.matrixWorldInverse);
+
+      body.item.depthOffset =
+
+        -cameraPoint.z - body.item.depth;
+
+    }
+
+  }
+
+}
+
+// =====================================
+// PORTRAIT SCREEN COORDINATES
 // =====================================
 
 function worldAtScreen(x, y, depth) {
 
   const point = new THREE.Vector3(
+
     x, y, 0
+
   ).unproject(camera);
 
   point.applyMatrix4(camera.matrixWorldInverse);
@@ -892,80 +1562,122 @@ function worldAtScreen(x, y, depth) {
   }
 
   return point.applyMatrix4(camera.matrixWorld);
+
 }
 
 function positionPortraitItem(item) {
 
-  const object = item.object;
-
   const worldCenter = worldAtScreen(
+
     item.slot.x + item.offset.x,
+
     item.slot.y + item.offset.y,
-    item.depth
+
+    Math.max(
+
+      camera.near * 2,
+
+      item.depth + item.depthOffset
+
+    )
+
   );
 
-  const localCenter = object.parent
-    ? object.parent.worldToLocal(worldCenter)
-    : worldCenter;
+  setWorldCenter(item, worldCenter);
 
-  const pivotOffset = item.center.clone()
-    .multiply(object.scale)
-    .applyQuaternion(object.quaternion);
-
-  object.position.copy(
-    localCenter.sub(pivotOffset)
-  );
 }
 
 // =====================================
-// MOBILE RANDOM FLOATING MOVEMENT
+// PORTRAIT FLOATING
 // =====================================
 
-function animatePortraitDrift(item, isHovered, delta, time) {
+function animatePortraitDrift(
+
+  item,
+  isHovered,
+  delta,
+  time
+
+) {
 
   if (isHovered) return;
 
   if (time >= item.nextMove) {
 
     item.targetOffset.set(
+
       (Math.random() - 0.5) * 0.18,
+
       (Math.random() - 0.5) * 0.075
+
     );
 
-    const friends = [...portraitItems.values()].filter(
-      other => other.kind === 'logo' && other !== item
-    );
+    const friends = [...portraitItems.values()]
+
+      .filter(other =>
+
+        other.kind === 'logo' && other !== item
+
+      );
 
     if (friends.length && Math.random() < 0.4) {
 
       const friend = friends[
+
         Math.floor(Math.random() * friends.length)
+
       ];
 
       item.targetOffset.x +=
-        Math.sign(friend.slot.x - item.slot.x) * 0.035;
+
+        Math.sign(friend.slot.x - item.slot.x)
+
+        * 0.035;
 
       item.targetOffset.y +=
-        Math.sign(friend.slot.y - item.slot.y) * 0.015;
+
+        Math.sign(friend.slot.y - item.slot.y)
+
+        * 0.015;
+
     }
 
     item.targetOffset.x = THREE.MathUtils.clamp(
-      item.targetOffset.x, -0.11, 0.11
+
+      item.targetOffset.x,
+
+      -0.11,
+
+      0.11
+
     );
 
     item.targetOffset.y = THREE.MathUtils.clamp(
-      item.targetOffset.y, -0.045, 0.045
+
+      item.targetOffset.y,
+
+      -0.045,
+
+      0.045
+
     );
 
     item.speed = 0.25 + Math.random() * 0.4;
 
     item.nextMove = time + 3 + Math.random() * 6;
+
   }
 
   item.offset.lerp(
+
     item.targetOffset,
+
     1 - Math.exp(-item.speed * delta)
+
   );
+
+  item.depthOffset *= Math.exp(-delta * 0.5);
+
 }
 
 // =====================================
@@ -985,46 +1697,58 @@ function arrangePortrait() {
       item.snapshot = {
 
         position: object.position.clone(),
+
         scale: object.scale.clone(),
+
         quaternion: object.quaternion.clone()
 
       };
 
       item.offset.set(0, 0);
+
       item.targetOffset.set(0, 0);
+
+      item.depthOffset = 0;
+
       item.nextMove = 0;
 
     }
 
-    const middle = worldAtScreen(0, 0, item.depth);
+    const middle = worldAtScreen(
+
+      0, 0, item.depth
+
+    );
 
     const halfWidth = middle.distanceTo(
+
       worldAtScreen(1, 0, item.depth)
+
     );
 
     const halfHeight = middle.distanceTo(
+
       worldAtScreen(0, 1, item.depth)
+
     );
 
     let factor;
 
     if (item.kind === 'text') {
 
-      // TEXT WIDTH AND HEIGHT IN PORTRAIT
-
       factor = Math.min(
 
         halfWidth * 1.58 /
+
           Math.max(item.cameraSize.x, 0.00001),
 
         halfHeight * 0.32 /
+
           Math.max(item.cameraSize.y, 0.00001)
 
       );
 
     } else {
-
-      // AUTOMATIC MOBILE LOGO SIZING
 
       const personal = item.kind === 'personal';
 
@@ -1037,49 +1761,73 @@ function arrangePortrait() {
       );
 
       const safeRadius = camera.isPerspectiveCamera
+
         ? allowedRadius * item.depth /
+
           (allowedRadius + item.depth)
+
         : allowedRadius;
 
-      factor = safeRadius /
-        (item.radius * (personal ? 1 : 1.12));
+      factor = safeRadius / (
+
+        item.radius *
+
+        (personal ? 1 : SETTINGS.hoverScale)
+
+      );
 
       if (!personal) {
+
         depths.push(item.depth);
+
       }
+
     }
 
-    item.scale.copy(
-      item.originalScale
-    ).multiplyScalar(factor);
+    item.scale.copy(item.originalScale)
+
+      .multiplyScalar(factor);
 
     const hover = item.kind === 'logo'
-      ? 1 + object.userData.hoverAmount * 0.12
+
+      ? 1 + object.userData.hoverAmount *
+
+        (SETTINGS.hoverScale - 1)
+
       : 1;
 
-    object.scale.copy(item.scale).multiplyScalar(hover);
+    object.scale.copy(item.scale)
+
+      .multiplyScalar(hover);
 
     positionPortraitItem(item);
+
   }
 
   if (depths.length) {
 
     portraitDepth = depths.reduce(
-      (sum, depth) => sum + depth, 0
+
+      (sum, depth) => sum + depth,
+
+      0
+
     ) / depths.length;
 
   }
 
-  // KEEP WEBSITE LABEL ABOVE ORIGINAL NAME
-
   hoverLabel.style.bottom = '26%';
+
   hoverLabel.style.maxWidth = '90vw';
+
   hoverLabel.style.whiteSpace = 'nowrap';
+
   hoverLabel.style.fontSize = '12px';
+
 }
 
 // =====================================
-// RESTORE ORIGINAL DESKTOP LAYOUT
+// RESTORE DESKTOP
 // =====================================
 
 function restoreDesktop() {
@@ -1090,26 +1838,333 @@ function restoreDesktop() {
 
     const object = item.object;
 
-    object.position.copy(item.snapshot.position);
-    object.scale.copy(item.snapshot.scale);
-    object.quaternion.copy(item.snapshot.quaternion);
+    object.position.copy(
+
+      item.snapshot.position
+
+    );
+
+    object.scale.copy(
+
+      item.snapshot.scale
+
+    );
+
+    object.quaternion.copy(
+
+      item.snapshot.quaternion
+
+    );
 
     item.snapshot = null;
+
+    item.depthOffset = 0;
+
   }
 
   hoverLabel.style.bottom = '9%';
+
   hoverLabel.style.maxWidth = '';
+
   hoverLabel.style.whiteSpace = '';
+
   hoverLabel.style.fontSize = '15px';
+
 }
 
 // =====================================
-// RESPONSIVE RESIZE
+// ANIMATION
+// =====================================
+
+function animate() {
+
+  requestAnimationFrame(animate);
+
+  const delta = Math.min(
+
+    clock.getDelta(),
+
+    0.05
+
+  );
+
+  const time = clock.elapsedTime;
+
+  scene.updateMatrixWorld(true);
+
+  camera.updateMatrixWorld(true);
+
+  // SPHERICAL HOVER DETECTION
+
+  hoveredObject = findHoveredObject();
+
+  renderer.domElement.style.cursor =
+
+    hoveredObject ? 'pointer' : 'default';
+
+  if (hoveredObject) {
+
+    hoverLabel.textContent =
+
+      websiteNames[hoveredObject.name] ||
+
+      hoveredObject.name;
+
+    hoverLabel.style.opacity = '1';
+
+  } else {
+
+    hoverLabel.style.opacity = '0';
+
+  }
+
+  // PLATFORM ANIMATION
+
+  for (const object of interactiveObjects) {
+
+    const data = object.userData;
+
+    const item = portraitItems.get(object);
+
+    const isHovered = object === hoveredObject;
+
+    const portrait = portraitMode && item;
+
+    // PRESERVE GEOMETRY CENTER ON HOVER
+
+    const hoverCenter = isHovered && item
+
+      ? getObjectSphere(item).center.clone()
+
+      : null;
+
+    // FLOATING MOVEMENT
+
+    if (portrait) {
+
+      animatePortraitDrift(
+
+        item,
+        isHovered,
+        delta,
+        time
+
+      );
+
+    } else if (!isHovered) {
+
+      if (
+
+        time > data.nextPauseTime &&
+
+        time > data.pauseUntil
+
+      ) {
+
+        data.pauseUntil =
+
+          time + 0.5 + Math.random() * 2;
+
+        data.nextPauseTime =
+
+          time + 6 + Math.random() * 10;
+
+      }
+
+      if (time > data.pauseUntil) {
+
+        if (time > data.nextMoveTime) {
+
+          chooseRandomDestination(object, time);
+
+        }
+
+        object.position.lerp(
+
+          data.targetPosition,
+
+          1 - Math.exp(-data.moveSpeed * delta)
+
+        );
+
+        object.position.y +=
+
+          Math.sin(time * 0.7 + data.phase)
+
+          * delta * 0.1;
+
+      }
+
+    }
+
+    // =================================
+    // IMPROVED QUATERNION ROTATION
+    // =================================
+
+    if (isHovered) {
+
+      // ALWAYS RETURN BY THE SHORTEST PATH
+
+      object.quaternion.slerp(
+
+        data.baseQuaternion,
+
+        1 - Math.exp(
+
+          -SETTINGS.rotationResetSpeed * delta
+
+        )
+
+      );
+
+    } else {
+
+      // FREE ROTATION WITHOUT INFINITE ANGLES
+
+      const rotation = new THREE.Quaternion()
+
+        .setFromEuler(
+
+          new THREE.Euler(
+
+            data.rotationSpeed.x * delta,
+
+            data.rotationSpeed.y * delta,
+
+            data.rotationSpeed.z * delta
+
+          )
+
+        );
+
+      object.quaternion.multiply(rotation);
+
+      object.quaternion.normalize();
+
+    }
+
+    // SCALE
+
+    data.hoverAmount = THREE.MathUtils.lerp(
+
+      data.hoverAmount,
+
+      isHovered ? 1 : 0,
+
+      1 - Math.exp(-8 * delta)
+
+    );
+
+    const hoverScale =
+
+      1 + data.hoverAmount *
+
+      (SETTINGS.hoverScale - 1);
+
+    const scale = portrait
+
+      ? item.scale
+
+      : data.baseScale;
+
+    object.scale.copy(scale)
+
+      .multiplyScalar(hoverScale);
+
+    if (portrait) {
+
+      positionPortraitItem(item);
+
+    } else if (hoverCenter && item) {
+
+      setWorldCenter(item, hoverCenter);
+
+    }
+
+  }
+
+  // ORIGINAL FLOATING TEXT
+
+  if (floatingText) {
+
+    const data = floatingText.userData;
+
+    floatingText.position.y =
+
+      data.basePosition.y +
+
+      Math.sin(time * 0.65 + data.phase) * 0.12;
+
+    floatingText.position.x =
+
+      data.basePosition.x +
+
+      Math.sin(time * 0.35 + data.phase) * 0.045;
+
+    floatingText.rotation.x =
+
+      data.baseRotation.x +
+
+      Math.sin(time * 0.4) * 0.025;
+
+    floatingText.rotation.y =
+
+      data.baseRotation.y +
+
+      Math.sin(time * 0.3) * 0.045;
+
+    floatingText.rotation.z =
+
+      data.baseRotation.z +
+
+      Math.sin(time * 0.5) * 0.015;
+
+    const item = portraitItems.get(floatingText);
+
+    if (portraitMode && item) {
+
+      item.offset.set(
+
+        Math.sin(time * 0.35 + data.phase) * 0.025,
+
+        Math.sin(time * 0.65 + data.phase) * 0.012
+
+      );
+
+      positionPortraitItem(item);
+
+    }
+
+  }
+
+  // UPDATE PHYSICS
+
+  scene.updateMatrixWorld(true);
+
+  if (modelLoaded) {
+
+    resolveCollisions();
+
+  }
+
+  // UPDATE SPOTLIGHT AFTER COLLISIONS
+
+  scene.updateMatrixWorld(true);
+
+  updateLightTarget(time);
+
+  composer.render();
+
+}
+
+// =====================================
+// RESIZE
 // =====================================
 
 function resizeScene() {
 
   const width = Math.max(1, window.innerWidth);
+
   const height = Math.max(1, window.innerHeight);
 
   const aspect = width / height;
@@ -1117,7 +2172,9 @@ function resizeScene() {
   const nextPortrait = aspect < 1;
 
   if (portraitMode && !nextPortrait) {
+
     restoreDesktop();
+
   }
 
   portraitMode = nextPortrait;
@@ -1127,41 +2184,69 @@ function resizeScene() {
     camera.aspect = aspect;
 
     if (originalFov !== null) {
+
       camera.fov = originalFov;
+
     }
 
-  } else if (camera.isOrthographicCamera && originalOrtho) {
+  } else if (
+
+    camera.isOrthographicCamera && originalOrtho
+
+  ) {
 
     Object.assign(camera, originalOrtho);
 
     if (portraitMode) {
 
-      const centerX = (camera.left + camera.right) / 2;
+      const centerX =
+
+        (camera.left + camera.right) / 2;
 
       const halfWidth =
+
         (camera.top - camera.bottom) * aspect / 2;
 
       camera.left = centerX - halfWidth;
+
       camera.right = centerX + halfWidth;
+
     }
+
   }
 
   camera.updateProjectionMatrix();
 
   scene.updateMatrixWorld(true);
+
   camera.updateMatrixWorld(true);
 
   if (modelLoaded && portraitMode) {
+
     arrangePortrait();
+
   }
 
-  const pixelRatio = Math.min(window.devicePixelRatio, 2);
+  updateAtmosphericLights();
+
+  const pixelRatio = Math.min(
+
+    window.devicePixelRatio,
+
+    2
+
+  );
 
   renderer.setPixelRatio(pixelRatio);
+
   renderer.setSize(width, height);
 
   composer.setPixelRatio(pixelRatio);
+
   composer.setSize(width, height);
+
 }
 
 window.addEventListener('resize', resizeScene);
+
+animate();

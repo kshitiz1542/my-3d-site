@@ -2551,19 +2551,12 @@ window.addEventListener('resize', resizeScene);
 // =====================================
 
 const HOVER_EFFECT = {
-
   glowColor: 0xffe1b8,
-
-  haloBrightness: 0.18,
-
-  haloSize: 3.2,
-
-  materialGlow: 0.08,
-
+  haloBrightness: 0.1,
+  haloSize: 2.1,
+  materialGlow: 0.07,
   fadeSpeed: 7,
-
-  labelDistance: 16
-
+  labelDistance: 34
 };
 
 // =====================================

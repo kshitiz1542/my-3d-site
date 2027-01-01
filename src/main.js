@@ -2448,6 +2448,7 @@ function animate() {
 
   updateLightTarget(time);
 
+  updateHoverPresentation(delta);
   composer.render();
 
 }
@@ -2543,5 +2544,621 @@ function resizeScene() {
 }
 
 window.addEventListener('resize', resizeScene);
+
+
+// =====================================
+// HOVER EFFECT SETTINGS
+// =====================================
+
+const HOVER_EFFECT = {
+
+  glowColor: 0xffe1b8,
+
+  haloBrightness: 0.18,
+
+  haloSize: 3.2,
+
+  materialGlow: 0.08,
+
+  fadeSpeed: 7,
+
+  labelDistance: 16
+
+};
+
+// =====================================
+// SOFT GLOW TEXTURE
+// =====================================
+
+const glowCanvas = document.createElement('canvas');
+
+glowCanvas.width = 256;
+glowCanvas.height = 256;
+
+const glowContext = glowCanvas.getContext('2d');
+
+const glowGradient = glowContext.createRadialGradient(
+
+  128, 128, 0,
+
+  128, 128, 128
+
+);
+
+glowGradient.addColorStop(0, 'rgba(255,255,255,0.8)');
+
+glowGradient.addColorStop(0.25, 'rgba(255,255,255,0.45)');
+
+glowGradient.addColorStop(0.55, 'rgba(255,255,255,0.12)');
+
+glowGradient.addColorStop(1, 'rgba(255,255,255,0)');
+
+glowContext.fillStyle = glowGradient;
+
+glowContext.fillRect(0, 0, 256, 256);
+
+const glowTexture = new THREE.CanvasTexture(glowCanvas);
+
+glowTexture.colorSpace = THREE.SRGBColorSpace;
+
+const glowStates = new Map();
+
+const glowColor = new THREE.Color(
+
+  HOVER_EFFECT.glowColor
+
+);
+
+// =====================================
+// CREATE INDIVIDUAL LOGO GLOW
+// =====================================
+
+function createLogoGlow(object) {
+
+  const material = new THREE.SpriteMaterial({
+
+    map: glowTexture,
+
+    color: HOVER_EFFECT.glowColor,
+
+    transparent: true,
+
+    opacity: 0,
+
+    blending: THREE.AdditiveBlending,
+
+    depthWrite: false,
+
+    depthTest: false,
+
+    toneMapped: false
+
+  });
+
+  const sprite = new THREE.Sprite(material);
+
+  sprite.visible = false;
+
+  sprite.renderOrder = 5;
+
+  scene.add(sprite);
+
+  const materials = [];
+
+  // CLONE MATERIALS TO PREVENT OTHER LOGOS
+  // FROM GLOWING SIMULTANEOUSLY
+
+  object.traverse(child => {
+
+    if (!child.isMesh || !child.material) return;
+
+    function prepareMaterial(original) {
+
+      if (!original.emissive) return original;
+
+      const cloned = original.clone();
+
+      materials.push({
+
+        material: cloned,
+
+        originalEmissive: cloned.emissive.clone(),
+
+        originalIntensity: cloned.emissiveIntensity ?? 1
+
+      });
+
+      return cloned;
+
+    }
+
+    if (Array.isArray(child.material)) {
+
+      child.material = child.material.map(
+
+        prepareMaterial
+
+      );
+
+    } else {
+
+      child.material = prepareMaterial(child.material);
+
+    }
+
+  });
+
+  const state = {
+
+    sprite,
+
+    materials,
+
+    amount: 0
+
+  };
+
+  glowStates.set(object, state);
+
+  return state;
+
+}
+
+// =====================================
+// ANIMATE THE GLOW
+// =====================================
+
+function updateLogoGlow(delta) {
+
+  for (const object of interactiveObjects) {
+
+    const isHovered = object === hoveredObject;
+
+    let state = glowStates.get(object);
+
+    if (!state && !isHovered) continue;
+
+    if (!state) {
+
+      state = createLogoGlow(object);
+
+    }
+
+    state.amount = THREE.MathUtils.lerp(
+
+      state.amount,
+
+      isHovered ? 1 : 0,
+
+      1 - Math.exp(-HOVER_EFFECT.fadeSpeed * delta)
+
+    );
+
+    const item = portraitItems.get(object);
+
+    if (!item) continue;
+
+    const sphere = getObjectSphere(item);
+
+    // SOFT HALO AROUND THE MODEL
+
+    state.sprite.position.copy(sphere.center);
+
+    const size =
+
+      sphere.radius * HOVER_EFFECT.haloSize;
+
+    state.sprite.scale.set(size, size, 1);
+
+    state.sprite.material.opacity =
+
+      state.amount * HOVER_EFFECT.haloBrightness;
+
+    state.sprite.visible = state.amount > 0.001;
+
+    // SUBTLE MATERIAL EMISSION
+
+    for (const entry of state.materials) {
+
+      if (state.amount < 0.001) {
+
+        entry.material.emissive.copy(
+
+          entry.originalEmissive
+
+        );
+
+        entry.material.emissiveIntensity =
+
+          entry.originalIntensity;
+
+      } else {
+
+        entry.material.emissive.copy(
+
+          entry.originalEmissive
+
+        ).multiplyScalar(
+
+          entry.originalIntensity
+
+        ).add(
+
+          glowColor.clone().multiplyScalar(
+
+            state.amount * HOVER_EFFECT.materialGlow
+
+          )
+
+        );
+
+        entry.material.emissiveIntensity = 1;
+
+      }
+
+    }
+
+  }
+
+}
+
+// =====================================
+// IMPROVED LABEL STYLING
+// =====================================
+
+hoverLabel.style.padding = '8px 13px';
+
+hoverLabel.style.letterSpacing = '2px';
+
+hoverLabel.style.background = 'rgba(15, 11, 8, 0.78)';
+
+hoverLabel.style.border =
+
+  '1px solid rgba(255, 225, 184, 0.20)';
+
+hoverLabel.style.borderRadius = '4px';
+
+hoverLabel.style.textShadow =
+
+  '0 0 12px rgba(255, 225, 184, 0.25)';
+
+hoverLabel.style.boxSizing = 'border-box';
+
+hoverLabel.style.whiteSpace = 'nowrap';
+
+// =====================================
+// PROJECT LOGO SPHERE ONTO SCREEN
+// =====================================
+
+function getScreenSphere(item) {
+
+  const sphere = getObjectSphere(item);
+
+  const projected = sphere.center.clone().project(camera);
+
+  const cameraPoint = sphere.center.clone()
+
+    .applyMatrix4(camera.matrixWorldInverse);
+
+  const depth = -cameraPoint.z;
+
+  if (depth <= camera.near) return null;
+
+  const width = window.innerWidth;
+
+  const height = window.innerHeight;
+
+  const divisor = camera.isPerspectiveCamera
+
+    ? Math.max(depth - sphere.radius, depth * 0.35)
+
+    : 1;
+
+  const rx = Math.abs(
+
+    camera.projectionMatrix.elements[0]
+
+  ) * sphere.radius / divisor * width / 2;
+
+  const ry = Math.abs(
+
+    camera.projectionMatrix.elements[5]
+
+  ) * sphere.radius / divisor * height / 2;
+
+  const x = (projected.x + 1) * width / 2;
+
+  const y = (1 - projected.y) * height / 2;
+
+  return {
+
+    x,
+    y,
+
+    rx,
+    ry,
+
+    left: x - rx,
+
+    right: x + rx,
+
+    top: y - ry,
+
+    bottom: y + ry
+
+  };
+
+}
+
+// =====================================
+// PROJECT THE 3D INTRODUCTION TEXT
+// =====================================
+
+function getTextScreenBounds() {
+
+  if (!floatingText) return null;
+
+  const box = new THREE.Box3().setFromObject(
+
+    floatingText
+
+  );
+
+  if (box.isEmpty()) return null;
+
+  let left = Infinity;
+  let right = -Infinity;
+
+  let top = Infinity;
+  let bottom = -Infinity;
+
+  for (const x of [box.min.x, box.max.x]) {
+
+    for (const y of [box.min.y, box.max.y]) {
+
+      for (const z of [box.min.z, box.max.z]) {
+
+        const point = new THREE.Vector3(x, y, z)
+
+          .project(camera);
+
+        const sx =
+
+          (point.x + 1) * window.innerWidth / 2;
+
+        const sy =
+
+          (1 - point.y) * window.innerHeight / 2;
+
+        left = Math.min(left, sx);
+        right = Math.max(right, sx);
+
+        top = Math.min(top, sy);
+        bottom = Math.max(bottom, sy);
+
+      }
+
+    }
+
+  }
+
+  return { left, right, top, bottom };
+
+}
+
+// =====================================
+// LABEL OVERLAP DETECTION
+// =====================================
+
+function overlapArea(a, b) {
+
+  const width = Math.max(
+
+    0,
+
+    Math.min(a.right, b.right) -
+
+    Math.max(a.left, b.left)
+
+  );
+
+  const height = Math.max(
+
+    0,
+
+    Math.min(a.bottom, b.bottom) -
+
+    Math.max(a.top, b.top)
+
+  );
+
+  return width * height;
+
+}
+
+// =====================================
+// SMART FLOATING LABEL POSITION
+// =====================================
+
+function updateHoverLabelPosition() {
+
+  if (!hoveredObject) return;
+
+  const item = portraitItems.get(hoveredObject);
+
+  if (!item) return;
+
+  const target = getScreenSphere(item);
+
+  if (!target) return;
+
+  const width = window.innerWidth;
+
+  const height = window.innerHeight;
+
+  hoverLabel.style.transform = 'none';
+
+  hoverLabel.style.bottom = 'auto';
+
+  hoverLabel.style.maxWidth = 'calc(100vw - 24px)';
+
+  const labelWidth = hoverLabel.offsetWidth;
+
+  const labelHeight = hoverLabel.offsetHeight;
+
+  const gap = HOVER_EFFECT.labelDistance;
+
+  // PREFER THE SIDE FACING SCREEN CENTER
+
+  const side = target.x > width / 2 ? -1 : 1;
+
+  const leftX = target.left - labelWidth - gap;
+
+  const rightX = target.right + gap;
+
+  const preferredX = side === -1 ? leftX : rightX;
+
+  const oppositeX = side === -1 ? rightX : leftX;
+
+  const middleY = target.y - labelHeight / 2;
+
+  // POSSIBLE LABEL POSITIONS
+
+  const candidates = [
+
+    [preferredX, middleY],
+
+    [preferredX, middleY - labelHeight - 6],
+
+    [preferredX, middleY + labelHeight + 6],
+
+    [
+
+      target.x - labelWidth / 2,
+
+      target.top - labelHeight - gap
+
+    ],
+
+    [
+
+      target.x - labelWidth / 2,
+
+      target.bottom + gap
+
+    ],
+
+    [oppositeX, middleY],
+
+    [oppositeX, middleY - labelHeight - 6],
+
+    [oppositeX, middleY + labelHeight + 6]
+
+  ];
+
+  // CREATE SCREEN-SPACE OBSTACLES
+
+  const obstacles = [];
+
+  for (const other of portraitItems.values()) {
+
+    if (other.kind === 'text') continue;
+
+    if (other.object === hoveredObject) continue;
+
+    const bounds = getScreenSphere(other);
+
+    if (bounds) obstacles.push(bounds);
+
+  }
+
+  const textBounds = getTextScreenBounds();
+
+  if (textBounds) obstacles.push(textBounds);
+
+  let bestPosition = null;
+
+  let bestScore = Infinity;
+
+  candidates.forEach(([x, y], index) => {
+
+    // KEEP THE LABEL INSIDE THE SCREEN
+
+    x = THREE.MathUtils.clamp(
+
+      x,
+      12,
+      Math.max(12, width - labelWidth - 12)
+
+    );
+
+    y = THREE.MathUtils.clamp(
+
+      y,
+      12,
+      Math.max(12, height - labelHeight - 12)
+
+    );
+
+    const rectangle = {
+
+      left: x,
+
+      right: x + labelWidth,
+
+      top: y,
+
+      bottom: y + labelHeight
+
+    };
+
+    // STRONGLY AVOID COVERING SELECTED LOGO
+
+    let score = overlapArea(rectangle, target) * 100;
+
+    // AVOID OTHER LOGOS AND NAME
+
+    for (const obstacle of obstacles) {
+
+      score += overlapArea(rectangle, obstacle) * 10;
+
+    }
+
+    // PREFER THE FIRST AVAILABLE POSITION
+
+    score += index;
+
+    if (score < bestScore) {
+
+      bestScore = score;
+
+      bestPosition = { x, y };
+
+    }
+
+  });
+
+  if (bestPosition) {
+
+    hoverLabel.style.left = bestPosition.x + 'px';
+
+    hoverLabel.style.top = bestPosition.y + 'px';
+
+  }
+
+}
+
+// =====================================
+// COMPLETE HOVER PRESENTATION
+// =====================================
+
+function updateHoverPresentation(delta) {
+
+  updateLogoGlow(delta);
+
+  updateHoverLabelPosition();
+
+}
+
 
 animate();

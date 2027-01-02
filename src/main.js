@@ -3637,3 +3637,722 @@ composer.render = function (...args) {
     originalCinemaRender(...args);
   }
 };
+
+// =====================================
+// CLICKABLE 3D TEXT AND EMAIL
+// =====================================
+
+const CONTACT_EMAIL = 'kshitizkomail@gmail.com';
+
+const contactPopup = document.createElement('div');
+
+contactPopup.style.cssText = `
+  position: fixed;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 18px;
+  background: rgba(18, 14, 11, 0.90);
+  border: 1px solid rgba(255, 225, 184, 0.30);
+  border-radius: 7px;
+  backdrop-filter: blur(14px);
+  color: #fff0d9;
+  font-family: Arial, sans-serif;
+  font-size: clamp(13px, 3.5vw, 17px);
+  box-shadow: 0 4px 30px rgba(0,0,0,0.3);
+  text-shadow: 0 0 12px rgba(255,225,184,0.15);
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  z-index: 100;
+  pointer-events: auto;
+`;
+
+const contactRow = document.createElement('div');
+
+contactRow.style.cssText = `
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+`;
+
+const contactAddress = document.createElement('span');
+
+contactAddress.textContent = CONTACT_EMAIL;
+
+contactAddress.style.cssText = `
+  letter-spacing: 0.3px;
+  overflow-wrap: anywhere;
+  user-select: text;
+`;
+
+// =====================================
+// COPY ICON
+// =====================================
+
+const contactCopyButton = document.createElement('button');
+
+contactCopyButton.type = 'button';
+
+contactCopyButton.title = 'Copy email address';
+
+contactCopyButton.setAttribute(
+  'aria-label',
+  'Copy email address'
+);
+
+contactCopyButton.style.cssText = `
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255,225,184,0.20);
+  border-radius: 5px;
+  background: rgba(255,225,184,0.08);
+  color: #fff0d9;
+  cursor: pointer;
+`;
+
+contactCopyButton.innerHTML = `
+  <svg xmlns="http://www.w3.org/2000/svg"
+    width="17"
+    height="17"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round">
+    <rect x="8" y="8" width="13" height="13" rx="2"/>
+    <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>
+  </svg>
+`;
+
+const contactStatus = document.createElement('div');
+
+contactStatus.textContent = 'Click to copy email';
+
+contactStatus.setAttribute('aria-live', 'polite');
+
+contactStatus.style.cssText = `
+  font-size: 11px;
+  color: #b6a797;
+  letter-spacing: 1px;
+`;
+
+contactRow.appendChild(contactAddress);
+contactRow.appendChild(contactCopyButton);
+
+contactPopup.appendChild(contactRow);
+contactPopup.appendChild(contactStatus);
+
+document.body.appendChild(contactPopup);
+
+// =====================================
+// CONTACT VARIABLES
+// =====================================
+
+let contactTextMeshes = [];
+
+let contactMeshesReady = false;
+
+let activeContactText = null;
+
+let contactPopupHovered = false;
+
+let contactVisibleUntil = 0;
+
+let contactCopiedUntil = 0;
+
+let contactPressed = null;
+
+// =====================================
+// FIND ALL BLENDER TEXT MESHES
+// =====================================
+
+function findContactTextMeshes() {
+
+  if (!modelLoaded || contactMeshesReady) return;
+
+  const candidates = [];
+
+  scene.traverse(object => {
+
+    const isText =
+      object === floatingText ||
+      /^text(?:$|[._ -]|\d)/i.test(object.name);
+
+    if (!isText) return;
+
+    // Do not include geometry belonging to platform logos.
+
+    let parent = object;
+
+    while (parent) {
+
+      if (interactiveObjects.includes(parent)) {
+        return;
+      }
+
+      parent = parent.parent;
+    }
+
+    candidates.push(object);
+  });
+
+  for (const object of candidates) {
+
+    // Avoid registering a text group and its children twice.
+
+    let parent = object.parent;
+    let nested = false;
+
+    while (parent) {
+
+      if (candidates.includes(parent)) {
+        nested = true;
+        break;
+      }
+
+      parent = parent.parent;
+    }
+
+    if (nested) continue;
+
+    const bounds = localGeometryBounds(object);
+
+    if (bounds.isEmpty()) continue;
+
+    contactTextMeshes.push({
+      object,
+      bounds
+    });
+  }
+
+  contactMeshesReady = true;
+
+  console.log(
+    'Clickable contact text:',
+    contactTextMeshes.map(item => item.object.name)
+  );
+}
+
+// =====================================
+// PROJECT TEXT BOUNDS ONTO SCREEN
+// =====================================
+
+function getContactBounds(item) {
+
+  item.object.updateWorldMatrix(true, false);
+
+  const { min, max } = item.bounds;
+
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+
+  for (const x of [min.x, max.x]) {
+
+    for (const y of [min.y, max.y]) {
+
+      for (const z of [min.z, max.z]) {
+
+        const point = new THREE.Vector3(x, y, z)
+          .applyMatrix4(item.object.matrixWorld)
+          .project(camera);
+
+        if (point.z < -1 || point.z > 1) continue;
+
+        const screenX =
+          (point.x + 1) * window.innerWidth / 2;
+
+        const screenY =
+          (1 - point.y) * window.innerHeight / 2;
+
+        left = Math.min(left, screenX);
+        right = Math.max(right, screenX);
+
+        top = Math.min(top, screenY);
+        bottom = Math.max(bottom, screenY);
+      }
+    }
+  }
+
+  if (!Number.isFinite(left)) return null;
+
+  return {
+    left,
+    right,
+    top,
+    bottom,
+    x: (left + right) / 2,
+    y: (top + bottom) / 2
+  };
+}
+
+// =====================================
+// INVISIBLE TEXT HITBOXES
+// =====================================
+
+function pickContactText(x, y) {
+
+  findContactTextMeshes();
+
+  const padding = 8;
+
+  for (const item of contactTextMeshes) {
+
+    const bounds = getContactBounds(item);
+
+    if (!bounds) continue;
+
+    if (
+
+      x >= bounds.left - padding &&
+      x <= bounds.right + padding &&
+
+      y >= bounds.top - padding &&
+      y <= bounds.bottom + padding
+
+    ) {
+      return item;
+    }
+  }
+
+  return null;
+}
+
+// =====================================
+// POPUP POSITION
+// =====================================
+
+function positionContactPopup(item) {
+
+  const bounds = getContactBounds(item);
+
+  if (!bounds) return;
+
+  const width = contactPopup.offsetWidth;
+
+  const height = contactPopup.offsetHeight;
+
+  const gap = 22;
+
+  let x = bounds.right + gap;
+
+  let y = bounds.y - height / 2;
+
+  // Place above the text on portrait screens
+  // or when there is insufficient horizontal space.
+
+  if (
+
+    portraitMode ||
+
+    x + width > window.innerWidth - 12
+
+  ) {
+
+    x = bounds.x - width / 2;
+
+    y = bounds.top - height - gap;
+
+    if (y < 12) {
+      y = bounds.bottom + gap;
+    }
+  }
+
+  x = THREE.MathUtils.clamp(
+    x,
+    12,
+    Math.max(12, window.innerWidth - width - 12)
+  );
+
+  y = THREE.MathUtils.clamp(
+    y,
+    12,
+    Math.max(12, window.innerHeight - height - 12)
+  );
+
+  contactPopup.style.left = x + 'px';
+
+  contactPopup.style.top = y + 'px';
+}
+
+// =====================================
+// SHOW CONTACT POPUP
+// =====================================
+
+function showContactPopup(item) {
+
+  activeContactText = item;
+
+  contactPopup.style.display = 'flex';
+
+  if (!contactPopupHovered) {
+    positionContactPopup(item);
+  }
+}
+
+// =====================================
+// COPY EMAIL TO CLIPBOARD
+// =====================================
+
+async function copyContactEmail() {
+
+  let copied = false;
+
+  try {
+
+    if (navigator.clipboard &&
+        window.isSecureContext) {
+
+      await navigator.clipboard.writeText(
+        CONTACT_EMAIL
+      );
+
+      copied = true;
+    }
+
+  } catch (error) {
+    console.warn('Clipboard permission:', error);
+  }
+
+  // Alternative for browsers which restrict Clipboard API.
+
+  if (!copied) {
+
+    const input = document.createElement('textarea');
+
+    input.value = CONTACT_EMAIL;
+
+    input.style.cssText = `
+      position: fixed;
+      left: -9999px;
+      top: 0;
+    `;
+
+    document.body.appendChild(input);
+
+    input.select();
+
+    try {
+      copied = document.execCommand('copy');
+    } catch (error) {
+      copied = false;
+    }
+
+    input.remove();
+  }
+
+  if (copied) {
+
+    contactStatus.textContent =
+      'Email copied to clipboard';
+
+    contactStatus.style.color = '#a6e8bb';
+
+  } else {
+
+    contactStatus.textContent =
+      'Select and copy the email manually';
+
+    contactStatus.style.color = '#ffcf9a';
+  }
+
+  contactCopiedUntil = performance.now() + 3500;
+
+  contactVisibleUntil = contactCopiedUntil;
+}
+
+contactCopyButton.addEventListener('click', event => {
+
+  event.stopPropagation();
+
+  copyContactEmail();
+});
+
+// =====================================
+// KEEP POPUP OPEN WHILE INTERACTING
+// =====================================
+
+contactPopup.addEventListener('pointerenter', () => {
+
+  contactPopupHovered = true;
+});
+
+contactPopup.addEventListener('pointerleave', () => {
+
+  contactPopupHovered = false;
+
+  contactVisibleUntil = Math.max(
+    contactVisibleUntil,
+    performance.now() + 700
+  );
+});
+
+contactPopup.addEventListener('pointerdown', event => {
+
+  event.stopPropagation();
+});
+
+// =====================================
+// CLICK OR TAP THE 3D NAME
+// =====================================
+
+renderer.domElement.addEventListener(
+
+  'pointerdown',
+
+  event => {
+
+    if (
+
+      event.button !== 0 ||
+      event.isPrimary === false ||
+      dragState
+
+    ) return;
+
+    updatePointer(event);
+
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+
+    const item = pickContactText(
+      event.clientX,
+      event.clientY
+    );
+
+    if (!item) return;
+
+    // Preserve platform logo clicking and dragging.
+
+    raycaster.setFromCamera(mouse, camera);
+
+    const logoHits = raycaster.intersectObjects(
+      interactiveObjects,
+      true
+    );
+
+    if (logoHits.length) return;
+
+    event.preventDefault();
+
+    event.stopImmediatePropagation();
+
+    contactPressed = {
+
+      item,
+
+      pointerId: event.pointerId,
+
+      x: event.clientX,
+
+      y: event.clientY
+    };
+
+    renderer.domElement.setPointerCapture(
+      event.pointerId
+    );
+
+    showContactPopup(item);
+
+    contactVisibleUntil =
+      performance.now() + 3500;
+  },
+
+  true
+);
+
+renderer.domElement.addEventListener(
+
+  'pointerup',
+
+  event => {
+
+    if (!contactPressed) return;
+
+    if (
+      CONTACT_EMAIL &&
+      event.pointerId === contactPressed.pointerId
+    ) {
+
+      event.stopImmediatePropagation();
+
+      const distance = Math.hypot(
+
+        event.clientX - contactPressed.x,
+
+        event.clientY - contactPressed.y
+      );
+
+      const item = contactPressed.item;
+
+      contactPressed = null;
+
+      if (
+        renderer.domElement.hasPointerCapture(
+          event.pointerId
+        )
+      ) {
+
+        renderer.domElement.releasePointerCapture(
+          event.pointerId
+        );
+      }
+
+      if (distance < 8) {
+
+        showContactPopup(item);
+
+        copyContactEmail();
+      }
+    }
+  },
+
+  true
+);
+
+renderer.domElement.addEventListener(
+  'pointercancel',
+  () => {
+    contactPressed = null;
+  }
+);
+
+renderer.domElement.addEventListener(
+  'lostpointercapture',
+  event => {
+    if (
+      contactPressed &&
+      contactPressed.pointerId === event.pointerId
+    ) {
+      contactPressed = null;
+    }
+  }
+);
+
+// =====================================
+// UPDATE HOVER EVERY FRAME
+// =====================================
+
+function updateContactInteraction() {
+
+  if (!modelLoaded) return;
+
+  findContactTextMeshes();
+
+  const now = performance.now();
+
+  if (now > contactCopiedUntil) {
+
+    contactStatus.textContent =
+      'Click to copy email';
+
+    contactStatus.style.color =
+      '#b6a797';
+  }
+
+  if (dragState) {
+
+    contactPopup.style.display = 'none';
+
+    contactPopupHovered = false;
+
+    return;
+  }
+
+  let item = null;
+
+  if (pointerOnCanvas && !contactPopupHovered) {
+
+    const x =
+      (mouse.x + 1) * window.innerWidth / 2;
+
+    const y =
+      (1 - mouse.y) * window.innerHeight / 2;
+
+    item = pickContactText(x, y);
+
+    // Platform icons still take priority
+    // when they are directly under the cursor.
+
+    if (item && hoveredObject) {
+
+      raycaster.setFromCamera(mouse, camera);
+
+      if (
+        raycaster.intersectObjects(
+          interactiveObjects,
+          true
+        ).length
+      ) {
+        item = null;
+      }
+    }
+  }
+
+  if (item) {
+
+    renderer.domElement.style.cursor =
+      'pointer';
+
+    hoverLabel.style.opacity = '0';
+
+    showContactPopup(item);
+
+    contactVisibleUntil = Math.max(
+
+      contactVisibleUntil,
+
+      now + 700
+    );
+  }
+
+  const keepVisible =
+
+    item ||
+
+    contactPopupHovered ||
+
+    contactPressed ||
+
+    now < contactVisibleUntil ||
+
+    contactPopup.contains(document.activeElement);
+
+  if (
+
+    keepVisible &&
+
+    activeContactText
+
+  ) {
+
+    contactPopup.style.display = 'flex';
+
+  } else {
+
+    contactPopup.style.display = 'none';
+
+    activeContactText = null;
+  }
+}
+
+// =====================================
+// CONNECT WITHOUT CHANGING ANIMATION
+// =====================================
+
+const originalContactRender =
+  composer.render.bind(composer);
+
+composer.render = function (...args) {
+
+  updateContactInteraction();
+
+  originalContactRender(...args);
+};
